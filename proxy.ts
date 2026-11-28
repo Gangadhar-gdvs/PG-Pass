@@ -92,7 +92,11 @@ export function proxy(request: NextRequest) {
   // already signed in). Only applies on the main (non-admin) host.
   if (pathname === '/' && !isAdminHost) {
     const seen = request.cookies.get(VISITED_COOKIE)?.value === '1';
-    if (seen) {
+    // Explicit "show me the landing" intent (the login page's Back-to-Home link
+    // uses /?home) bypasses the returning-visitor redirect — otherwise clicking
+    // "Back to Home" just bounced straight back to /login.
+    const wantsLanding = request.nextUrl.searchParams.has('home');
+    if (seen && !wantsLanding) {
       // Returning visitor → skip the landing page and go to login. The login
       // page forwards an already-authenticated session to the correct dashboard
       // by role (owner/staff → /dashboard, resident → /resident/home), so we
@@ -172,6 +176,6 @@ export const config = {
      * - favicon.ico, sitemap.xml, robots.txt
      * - public files (svg, png, etc.)
      */
-    '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|robots.txt|sitemap.xml|llms.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|robots.txt|sitemap.xml|llms.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)',
   ],
 };

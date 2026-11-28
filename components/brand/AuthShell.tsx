@@ -18,7 +18,9 @@ export function AuthShell({
   description,
   bullets = [],
   illustration = 'hero-landing',
-  backHref = '/',
+  // `/?home` bypasses the proxy's returning-visitor → /login redirect so the
+  // landing actually shows (a bare `/` would just bounce back to login).
+  backHref = '/?home',
   backLabel = 'Back to Home',
   children,
   footnote = 'Secure, encrypted session',
@@ -48,7 +50,7 @@ export function AuthShell({
       >
         {/* Top row */}
         <div className="flex items-center justify-between py-1 md:py-2">
-          <Link href="/" aria-label="PGPass home" className="press">
+          <Link href="/?home" aria-label="PGPass home" className="press">
             <span className="inline-flex items-center rounded-full bg-white/70 border border-white px-3 py-1.5 md:px-3.5 md:py-2 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
               <span className="md:hidden"><Logo size={30} /></span>
               <span className="hidden md:inline"><Logo size={34} /></span>

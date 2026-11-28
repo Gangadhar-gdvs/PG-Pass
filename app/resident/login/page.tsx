@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   signInWithPopup,
@@ -180,6 +181,14 @@ export default function ResidentLoginPage() {
         >
           {mode === 'signup' ? 'Already have an account? Login' : 'New here? Create an account'}
         </button>
+
+        {/* Switch to the owner/staff console login. */}
+        <div className="border-t border-line pt-3.5 text-center text-[13px] font-medium text-muted">
+          Are you a PG owner or staff?{' '}
+          <Link href="/login" className="font-bold text-brand-700 hover:underline">
+            Owner / Staff login
+          </Link>
+        </div>
       </div>
       {confirmDialogEl}
     </AuthShell>

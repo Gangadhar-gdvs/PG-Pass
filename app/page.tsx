@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InstallPrompt } from '@/components/pwa/InstallPrompt';
 import { Logo } from '@/components/brand/Logo';
 import { Icon3D, IconBubble, type Icon3DName } from '@/components/brand/Icon3D';
 import { Illustration } from '@/components/brand/Illustration';
@@ -445,6 +446,9 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {/* "Install PGPass" prompt — ONLY on the public landing page. */}
+      <InstallPrompt />
     </div>
   );
 }

@@ -48,7 +48,8 @@ export const metadata: Metadata = {
     "HRA rent receipt",
     "PG owner app India",
   ],
-  manifest: "/manifest.json",
+  // Dynamic manifest (app/manifest.ts) — served at /manifest.webmanifest.
+  manifest: "/manifest.webmanifest",
   // Index ONLY on production; staging/preview/dev are fully noindex. Private
   // areas additionally set their own noindex and are server-gated.
   robots: IS_PRODUCTION

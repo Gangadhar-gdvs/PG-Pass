@@ -644,6 +644,31 @@ edges (no outside margin) with curved BOTTOM corners — exactly inverse to the 
   InstallPrompt may miss the first-session `beforeinstallprompt` if it fires on the landing page (owner can
   always install via browser menu) — acceptable, low impact.
 
+## PWA: admin app name + branded first-load loader (28 Nov 2026)
+- 🟢 **Admin installs as "PG-Pass Admin", normal app as "PGPass".** Converted the static
+  `public/manifest.json` → dynamic `app/manifest.ts` (served at /manifest.webmanifest) that keys off
+  `ADMIN_HOST` (set only on the admin deployment). Verified both builds: no ADMIN_HOST → "PGPass";
+  ADMIN_HOST set → "PG-Pass Admin" (name + short_name). Layout `manifest` + proxy matcher updated.
+- 🟢 **Branded first-load loader (logo + spinning ring) instead of a bare icon.** The admin console's
+  `isInitializing` state showed a bare `Loader2` spinner; now it reuses the existing branded `AuthLoader`
+  (logo mark centred inside an animated gradient ring) — same component the owner/resident login already
+  uses, so it's consistent across both apps (DRY, no new component). Verified live: `animate-spin` ring +
+  "PG-Pass Admin" subtitle render. (Owner first-load keeps its content skeleton — better UX than a plain
+  logo there; login paths already use AuthLoader.) Gate: tsc 0 · lint 0 · 201 tests · build ✓.
+
+## Install prompt scope + login navigation fixes (28 Nov 2026)
+- 🟢 **Install banner now shows ONLY on the public landing page** (moved from OwnerShell → app/page.tsx).
+  No more persistent "Install" banner inside the owner/resident/admin app. Repositioned to the normal
+  bottom (no tab bar to clear on the landing).
+- 🟢 **"Back to Home" was broken in login forms** (both owner + admin). Clicking it went to `/`, which the
+  proxy redirects back to `/login` for returning visitors (`pgp_seen` cookie) → it just bounced. Fix:
+  AuthShell's back/logo links now use `/?home`, and the proxy honours `?home` to show the landing instead
+  of redirecting. Verified: `/?home` + cookie → 200 landing; plain `/` + cookie → still 307 → /login.
+  Admin's "Return Home" (which would loop on the admin host) was removed — admin is a separate console.
+- 🟢 **Resident login had no way to reach owner/staff login.** Added an "Are you a PG owner or staff?
+  Owner / Staff login" link → `/login`. (Owner login already had the reverse "Resident login" link.)
+- Gate: tsc 0 · lint 0 · 201 tests · build ✓.
+
 ## Follow-ups (explicitly deferred, not forgotten)
 - 🟢 **#6 avatar image upload — BUILT.** Private storage (never a public URL): client compresses to
   ≤512px WebP (EXIF stripped) → presigned PUT into `pending/{ownerId}/avatar/` → `POST /api/owners/avatar`

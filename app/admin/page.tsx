@@ -17,7 +17,6 @@ import {
   CheckCircle2,
   Globe,
   Zap,
-  Loader2,
   type LucideIcon,
 } from 'lucide-react';
 import { AdminSupportPanel } from '@/components/support/AdminSupportPanel';
@@ -62,6 +61,7 @@ import {
   type QuickAction,
 } from '@/components/ui/dashboard-kit';
 import { Logo } from '@/components/brand/Logo';
+import { AuthLoader } from '@/components/brand/AuthShell';
 import { Illustration } from '@/components/brand/Illustration';
 import { IconBubble, IconTile, GlyphTile } from '@/components/brand/Icon3D';
 import { Tenant } from '@/types';
@@ -574,12 +574,8 @@ export default function SuperAdminPortalPage() {
 
   if (isInitializing) {
     return (
-      <div className="theme-admin flex min-h-screen flex-col items-center justify-center gap-5 p-4" role="status">
-        <Logo size={42} />
-        <div className="app-card flex items-center gap-2.5 rounded-full px-4 py-2.5">
-          <Loader2 className="h-4 w-4 animate-spin text-brand" aria-hidden="true" />
-          <span className="text-[13px] font-semibold text-ink-2">Checking admin credentials...</span>
-        </div>
+      <div className="theme-admin">
+        <AuthLoader title="Checking admin credentials…" subtitle="PG-Pass Admin" />
       </div>
     );
   }
@@ -680,11 +676,10 @@ export default function SuperAdminPortalPage() {
                 </Button>
               </form>
 
-              <div className="mt-4 sm:mt-6 flex items-center justify-between gap-3 border-t border-line pt-3 text-xs">
+              {/* Admin is a separate console (its own host) — there is no app
+                  "home" to return to here, so we just show the access notice. */}
+              <div className="mt-4 sm:mt-6 flex items-center justify-center gap-3 border-t border-line pt-3 text-xs">
                 <span className="font-semibold text-muted">Authorized personnel only</span>
-                <Link href="/" className="inline-flex min-h-11 items-center font-bold text-brand-700 hover:underline">
-                  Return Home
-                </Link>
               </div>
             </div>
           </div>
