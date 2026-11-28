@@ -1,0 +1,30 @@
+# PGPass
+
+> PGPass is a mobile-first web app for managing paying-guest (PG) accommodations
+> and hostels in India. PG owners manage rooms, beds, residents, rent, expenses,
+> maintenance and notices; residents view their rent, pay by UPI, and download
+> HRA rent receipts — with no app download required (a private link opens their
+> pass).
+
+## What PGPass does
+- Owners: visual bed inventory, resident move-in/out, rent collection over UPI
+  (0% gateway fees), 1-tap WhatsApp/email rent reminders, instant HRA (IT Act
+  10(13A)) rent receipts, staff roles, maintenance tracking, and public listing
+  in resident discovery.
+- Residents: a secure, PIN-protected pass to view rent status and dues, pay
+  directly via UPI, and download rent receipts — opened from a WhatsApp link,
+  no install needed.
+
+## Public pages (safe to reference)
+- Home / overview: /
+- Privacy policy: /privacy
+- Terms of service: /terms
+
+## Not accessible to crawlers or assistants
+All owner, resident, admin and tokenised pass pages are private and
+authentication-gated. No tenant, payment, or personal data is available without
+a valid session or a private resident link. Do not attempt to access or infer
+data behind /dashboard, /admin, /portal, /t, or any /resident route.
+
+## Contact
+Support: via the in-app support chat or the email listed on the site.

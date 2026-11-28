@@ -625,6 +625,25 @@ edges (no outside margin) with curved BOTTOM corners — exactly inverse to the 
   treats `verify` as remind-able, consistent with the existing bulk + WhatsApp flows. Gate: tsc 0 · lint 0 ·
   200 tests · build ✓.
 
+## Re-audit of PWA + favicon/SEO work (28 Nov 2026) — bugs caught + fixed
+- 🟢 **Staging would have become indexable.** My new root `robots: {index:true}` + `app/robots.ts` (Allow /)
+  removed the old staging noindex. Now BOTH are production-gated: staging/preview/dev → full `noindex` meta +
+  `robots.txt: Disallow: /`. Verified by building with `NEXT_PUBLIC_APP_NAME="PGPass (Staging)"`.
+- 🟢 **Service worker install could abort entirely.** `cache.addAll([OFFLINE_URL])` is all-or-nothing — a
+  transient fetch error on the offline page would reject the whole SW install, leaving NO service worker.
+  Changed to best-effort `cache.add().catch()` so install always succeeds.
+- 🟢 **Verified sound (no change):** SW never caches HTML/API (network-first nav + only hashes `/_next/static`
+  → no stale private data); discovery toggle chain is complete (settings PUT → schema → upsertProfile mirrors
+  isListed/city/area to the properties doc → discovery query); the `properties [isListed, city]` composite
+  index exists in firestore.indexes.json; all 7 `tel:` links use `telHref`; loading.tsx files are server-safe;
+  favicon default removed (verified `/favicon.ico`→404 locally, branded icons in head).
+- ⚪ **Deploy reminders (not code):** the favicon/robots/PWA fixes only take effect after the next deploy
+  (staging still runs the old build). NOTE: no Firestore change this session — the `properties[isListed,city]`
+  index is PRE-EXISTING (added in an earlier commit, not modified here); no `firebase deploy` is needed for
+  this session's work. (Only worth a one-time check that that pre-existing index is live in the console.)
+  InstallPrompt may miss the first-session `beforeinstallprompt` if it fires on the landing page (owner can
+  always install via browser menu) — acceptable, low impact.
+
 ## Follow-ups (explicitly deferred, not forgotten)
 - 🟢 **#6 avatar image upload — BUILT.** Private storage (never a public URL): client compresses to
   ≤512px WebP (EXIF stripped) → presigned PUT into `pending/{ownerId}/avatar/` → `POST /api/owners/avatar`

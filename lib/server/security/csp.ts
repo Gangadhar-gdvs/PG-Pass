@@ -47,6 +47,9 @@ export function buildCsp(_nonce: string): string {
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
+    // PWA: the service worker (/sw.js) and web app manifest are same-origin.
+    "worker-src 'self'",
+    "manifest-src 'self'",
   ];
 
   return directives.join('; ');

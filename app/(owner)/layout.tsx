@@ -1,8 +1,17 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getServerUser } from '@/lib/server/auth/session';
 import { getStaffPermissions } from '@/lib/server/auth/entitlements';
 import { OwnerShell } from './OwnerShell';
+
+// Owner-area tab title + NEVER index (private, authenticated data). This is
+// defence-in-depth on top of the server-gated redirect below and client-only
+// data loading.
+export const metadata: Metadata = {
+  title: 'PG Console',
+  robots: { index: false, follow: false },
+};
 
 /**
  * Server Component auth gate for the whole owner area.

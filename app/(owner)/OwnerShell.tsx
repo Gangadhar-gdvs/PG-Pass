@@ -32,6 +32,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { PropertySwitcher } from '@/components/owner/PropertySwitcher';
 import { OwnerTopBar } from '@/components/owner/OwnerTopBar';
 import { BottomTabBar, type TabItem } from '@/components/ui/bottom-tab-bar';
+import { InstallPrompt } from '@/components/pwa/InstallPrompt';
 import { IdleLogout } from '@/components/auth/IdleLogout';
 import { Logo } from '@/components/brand/Logo';
 import { Icon3D } from '@/components/brand/Icon3D';
@@ -235,6 +236,9 @@ export function OwnerShell({
             </div>
           }
         />
+
+        {/* One-tap "Install PGPass" for owners (residents keep zero-install links). */}
+        <InstallPrompt />
       </div>
     </OwnerSessionProvider>
   );
