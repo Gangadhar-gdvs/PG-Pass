@@ -31,6 +31,7 @@ import {
 import { Avatar } from '@/components/ui/avatar';
 import { PropertySwitcher } from '@/components/owner/PropertySwitcher';
 import { GlobalHeader } from '@/components/layout/GlobalHeader';
+import { PageHeaderProvider } from '@/components/layout/PageHeaderContext';
 import { useNotifications } from '@/hooks/useNotifications';
 import { BottomTabBar, type TabItem } from '@/components/ui/bottom-tab-bar';
 import { IdleLogout } from '@/components/auth/IdleLogout';
@@ -181,25 +182,27 @@ export function OwnerShell({
         {/* Main column. The shared GlobalHeader (logo · bell · profile,
             transparent→solid on scroll) sits on top of EVERY page. On desktop the
             logo is hidden (the sidebar already has one) but bell + profile stay. */}
-        <div className="flex-1 flex flex-col min-w-0 max-w-7xl w-full">
-          <GlobalHeader
-            logoHref="/dashboard"
-            avatarName={avatarName}
-            avatarUrl={avatarUrl}
-            unreadCount={unreadCount}
-            onBell={() => router.push('/notifications')}
-            onProfile={() => router.push('/profile')}
-            maxWidth="max-w-7xl"
-            hideLogoOnDesktop
-          />
+        <PageHeaderProvider>
+          <div className="flex-1 flex flex-col min-w-0 max-w-7xl w-full">
+            <GlobalHeader
+              logoHref="/dashboard"
+              avatarName={avatarName}
+              avatarUrl={avatarUrl}
+              unreadCount={unreadCount}
+              onBell={() => router.push('/notifications')}
+              onProfile={() => router.push('/profile')}
+              maxWidth="max-w-7xl"
+              hideLogoOnDesktop
+            />
 
-          {/* overflow-x-CLIP (not hidden): `hidden` turns <main> into a scroll
-              container, which silently breaks position:sticky page headers.
-              Bottom padding clears the fixed tab bar + home-indicator inset. */}
-          <main className="flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 md:pb-7 w-full">
-            <div className="animate-fade-up">{children}</div>
-          </main>
-        </div>
+            {/* overflow-x-CLIP (not hidden): `hidden` turns <main> into a scroll
+                container, which silently breaks position:sticky page headers.
+                Bottom padding clears the fixed tab bar + home-indicator inset. */}
+            <main className="flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 md:pb-7 w-full">
+              <div className="animate-fade-up">{children}</div>
+            </main>
+          </div>
+        </PageHeaderProvider>
 
         {/* Bottom navigation — Home · Residents · (+) · Stats · More, like the refs. */}
         <BottomTabBar

@@ -82,9 +82,9 @@ export function DepositVault({
   };
 
   return (
-    <section className="app-card p-4 sm:p-5 text-left space-y-4">
+    <section className="app-card p-3.5 sm:p-4 text-left space-y-4">
       <div className="flex items-start gap-3">
-        <IconTile icon="wallet" tint="violet" size={48} />
+        <IconTile icon="wallet" tint="violet" size={40} />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h3 className="text-[15.5px] font-bold leading-snug text-ink">

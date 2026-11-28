@@ -186,7 +186,7 @@ export default function OwnerVisitorsPage() {
             {visitors.map((v) => {
               const isIn = v.status === 'in';
               return (
-                <li key={v.id} className="py-3.5 first:pt-1 last:pb-1">
+                <li key={v.id} className="py-3 first:pt-1 last:pb-1">
                   <div className={`flex items-center gap-3 ${isIn ? '' : 'opacity-75'}`}>
                     <Avatar name={v.name} size="lg" />
                     <div className="min-w-0 flex-1">

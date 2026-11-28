@@ -2,10 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Lock,
-  Mail,
   LogOut,
-  Copy,
   Bug,
   RefreshCw,
   MessageSquare,
@@ -17,7 +14,6 @@ import {
   CheckCircle2,
   Globe,
   Zap,
-  type LucideIcon,
 } from 'lucide-react';
 import { AdminSupportPanel } from '@/components/support/AdminSupportPanel';
 import { AdminPgFeatures } from '@/components/admin/AdminPgFeatures';
@@ -34,12 +30,11 @@ import {
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
-import { Input, SearchInput } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Drawer } from '@/components/ui/drawer';
 import { formatCurrency, errorMessage, readApiError } from '@/lib/utils';
 import { apiGet, apiPost, apiPatch } from '@/lib/client/api';
-import type { SuperAdminPgOverview } from '@/lib/server/services/adminOverview.service';
 import type { SubscriptionRequest } from '@/types';
 import { config } from '@/lib/config';
 import { Avatar } from '@/components/ui/avatar';
@@ -63,210 +58,22 @@ import {
 import { Logo } from '@/components/brand/Logo';
 import { useScrolled } from '@/hooks/useScrolled';
 import { AuthLoader } from '@/components/brand/AuthShell';
-import { Illustration } from '@/components/brand/Illustration';
 import { IconBubble, IconTile, GlyphTile } from '@/components/brand/Icon3D';
 import { Tenant } from '@/types';
 import toast from 'react-hot-toast';
-import Link from 'next/link';
 import { copyText } from '@/lib/client/clipboard';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-
-/** A system/error log row returned by /api/admin/logs. */
-interface SystemLog {
-  id: string;
-  level: string;
-  source?: string;
-  code?: string;
-  route?: string;
-  message?: string;
-  createdAt?: string | number;
-  requestId?: string;
-  details?: unknown;
-  stack?: string;
-  userAgent?: string;
-}
-
-type AdminTab = 'telemetry' | 'upgrades' | 'logs' | 'support' | 'admins';
-
-interface PlatformStats {
-  allPgs: SuperAdminPgOverview[];
-  platformTotalPgs: number;
-  platformTotalBeds: number;
-  platformTotalResidents: number;
-  platformTotalVolume: number;
-  nextCursor?: string | null;
-}
-
-/** One console section, as shown in the desktop pill tabs and the mobile bottom nav. */
-interface AdminTabDef {
-  id: AdminTab;
-  /** Pill-tab label (md+). */
-  label: string;
-  /** Bottom-nav label (phones). */
-  short: string;
-  icon: LucideIcon;
-  count?: number;
-  countTone?: 'brand' | 'danger';
-}
-
-/** Pastel fill per bed status for the occupancy matrix (+ legend). */
-const BED_STATUS_STYLE: Record<string, { cls: string; dot: string; label: string }> = {
-  paid: { cls: 'bg-success-bg text-success-ink ring-success-line', dot: 'bg-success', label: 'Paid' },
-  pending: { cls: 'bg-warning-bg text-warning-ink ring-warning-line', dot: 'bg-warning', label: 'Pending' },
-  verify: { cls: 'bg-brand-100 text-brand-700 ring-brand-200', dot: 'bg-brand', label: 'Verifying' },
-  occupied: { cls: 'bg-info-bg text-info-ink ring-info-line', dot: 'bg-info', label: 'Occupied' },
-  guest: { cls: 'bg-brand-50 text-brand-600 ring-brand-100', dot: 'bg-brand-300', label: 'Guest' },
-  maintenance: { cls: 'bg-danger-bg text-danger-ink ring-danger-line', dot: 'bg-danger', label: 'Maintenance' },
-  vacant: { cls: 'bg-lilac-2 text-faint ring-line', dot: 'bg-line-strong', label: 'Vacant' },
-};
-
-const fmtCount = (n?: number) => (n || 0).toLocaleString('en-IN');
-
-/** Dot + label + value row used in the analytics legend. */
-function LegendRow({ dot, label, value }: { dot: string; label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-2">
-      <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-ink-2">
-        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </span>
-      <span className="shrink-0 text-[13.5px] font-bold text-ink font-mono-numbers">{value}</span>
-    </div>
-  );
-}
-
-/** Small violet "Copy URL" pill for a resident's portal link. */
-function CopyLinkButton({
-  onClick,
-  className = '',
-  disabled = false,
-}: {
-  onClick: () => void;
-  className?: string;
-  /** No stored pass token → there is no link to copy (never build /t/undefined). */
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={disabled ? 'This resident has no pass link yet' : undefined}
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand-100 px-3.5 text-xs font-bold text-brand-700 transition-colors hover:bg-brand-200/70 press disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
-    >
-      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-      <span>{disabled ? 'No link' : 'Copy URL'}</span>
-    </button>
-  );
-}
-
-/**
- * Phone bottom navigation for the admin console — same look as the shared
- * `BottomTabBar` (glass bar, rounded top, labelled icons, violet underline,
- * centre gradient FAB with a white halo) but driven by the console's tab
- * state instead of routes. The FAB selects the dashboard (telemetry) tab.
- */
-function AdminBottomNav({
-  tabs,
-  activeTab,
-  onSelect,
-}: {
-  tabs: AdminTabDef[];
-  activeTab: AdminTab;
-  onSelect: (id: AdminTab) => void;
-}) {
-  const center = tabs.find((t) => t.id === 'telemetry');
-  const rest = tabs.filter((t) => t.id !== 'telemetry');
-  const leftCount = center ? Math.ceil(rest.length / 2) : rest.length;
-  const left = rest.slice(0, leftCount);
-  const right = rest.slice(leftCount);
-
-  const renderTab = (t: AdminTabDef) => {
-    const active = t.id === activeTab;
-    const Icon = t.icon;
-    return (
-      <button
-        key={t.id}
-        type="button"
-        onClick={() => onSelect(t.id)}
-        aria-current={active ? 'page' : undefined}
-        aria-label={t.count !== undefined ? `${t.short} (${t.count})` : t.short}
-        className="flex min-h-[52px] flex-1 justify-center press"
-      >
-        {/* min-w-0 (not a fixed 56px floor): with 4 side tabs + the centre FAB a
-            fixed floor could exceed a 320px viewport. The flex-1 button already
-            provides the tap area, so the label just truncates instead. */}
-        <span className="relative flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 pt-1 pb-2">
-          <span className={`relative ${active ? 'text-brand' : 'text-muted'}`}>
-            <Icon
-              className="h-6 w-6"
-              strokeWidth={active ? 2.3 : 2}
-              fill={active ? 'currentColor' : 'none'}
-              fillOpacity={active ? 0.16 : 0}
-            />
-            {t.count !== undefined && (
-              <span
-                aria-hidden="true"
-                className={`absolute -right-2.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white font-mono-numbers ${
-                  t.countTone === 'danger' ? 'bg-danger' : 'bg-[image:var(--grad-brand)]'
-                }`}
-              >
-                {t.count}
-              </span>
-            )}
-          </span>
-          <span className={`max-w-full truncate text-[11px] leading-none ${active ? 'font-bold text-brand-700' : 'font-semibold text-muted'}`}>
-            {t.short}
-          </span>
-          <span
-            aria-hidden="true"
-            className={`absolute -bottom-0.5 h-[3px] rounded-full bg-[image:var(--grad-brand)] transition-all duration-300 ${
-              active ? 'w-9 opacity-100' : 'w-0 opacity-0'
-            }`}
-          />
-        </span>
-      </button>
-    );
-  };
-
-  const centerActive = activeTab === 'telemetry';
-
-  return (
-    <nav className="md:hidden fixed inset-x-0 bottom-0 z-40" aria-label="Admin sections">
-      <div
-        className="relative flex items-end rounded-t-[26px] border-t border-[#EEE8FD] bg-white px-1.5 pt-2 shadow-[0_-10px_30px_-14px_rgba(70,40,160,0.30)]"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
-      >
-        {center ? (
-          <>
-            <div className="flex flex-1 items-end justify-around">{left.map(renderTab)}</div>
-            <div className="flex flex-col items-center px-1.5 pb-2">
-              <button
-                type="button"
-                onClick={() => onSelect('telemetry')}
-                aria-label={center.short}
-                aria-current={centerActive ? 'page' : undefined}
-                className="relative grid h-12 w-12 place-items-center rounded-full bg-[image:var(--grad-brand)] text-white shadow-[0_10px_20px_-8px_rgba(106,43,234,0.65),inset_0_1px_0_rgba(255,255,255,0.35)] ring-4 ring-brand-50 press"
-              >
-                <span aria-hidden="true" className="absolute inset-x-2.5 top-1 h-1/3 rounded-full bg-white/25 blur-[2px]" />
-                <LayoutGrid className="relative h-6 w-6" strokeWidth={2.6} />
-              </button>
-              <span
-                aria-hidden="true"
-                className={`mt-1.5 text-[11px] leading-none ${centerActive ? 'font-bold text-brand-700' : 'font-semibold text-muted'}`}
-              >
-                {center.short}
-              </span>
-            </div>
-            <div className="flex flex-1 items-end justify-around">{right.map(renderTab)}</div>
-          </>
-        ) : (
-          <div className="flex flex-1 items-end justify-around">{rest.map(renderTab)}</div>
-        )}
-      </div>
-    </nav>
-  );
-}
+import {
+  type SystemLog,
+  type AdminTab,
+  type PlatformStats,
+  type AdminTabDef,
+  BED_STATUS_STYLE,
+  fmtCount,
+} from '@/components/admin/adminTypes';
+import { AdminBottomNav } from '@/components/admin/AdminBottomNav';
+import { LegendRow, CopyLinkButton } from '@/components/admin/AdminMisc';
+import { AdminLogin } from '@/components/admin/AdminLogin';
 
 export default function SuperAdminPortalPage() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -592,104 +399,17 @@ export default function SuperAdminPortalPage() {
   if (!currentUser || !isAdmin) {
     const signedInButNotAdmin = !!currentUser && !isAdmin;
     return (
-      <div
-        className="theme-admin flex min-h-[100dvh] flex-col items-center justify-center px-4 text-ink sm:pb-10"
-        style={{
-          paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
-          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-        }}
-      >
-        <div className="w-full max-w-md animate-pop">
-          <div className="mb-3 flex justify-center sm:mb-5">
-            <Logo size={38} />
-          </div>
-
-          <div className="app-card relative overflow-hidden p-5 sm:p-8">
-            <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-brand-200/50 blur-3xl" />
-            <div className="relative">
-              {/* Phones: a smaller scene so the whole form fits one screen. */}
-              <Illustration name="hero-admin" width={280} priority float className="mx-auto block w-[118px] sm:w-[280px]" />
-
-              <div className="mt-2 text-center">
-                <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[image:var(--grad-brand)] px-3.5 py-1.5 text-[13px] font-bold text-white shadow-[var(--shadow-brand)]">
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  Admin Panel
-                </span>
-                <h1 className="mt-1 sm:mt-3 text-[24px] font-extrabold leading-tight tracking-[-0.025em] text-ink sm:text-[26px]">
-                  PGPass <span className="text-gradient">Super Admin</span>
-                </h1>
-                <p className="mt-1.5 hidden sm:block text-sm font-medium leading-relaxed text-muted">
-                  Sign in with your authorized admin email and password.
-                </p>
-              </div>
-
-              {signedInButNotAdmin && (
-                <InfoBanner
-                  tone="danger"
-                  title="Not an admin account"
-                  description="You are signed in, but this account is not an authorized administrator. The admin console is restricted to provisioned admin accounts."
-                  className="mt-4 sm:mt-5 text-left"
-                >
-                  <div className="grid grid-cols-2 divide-x divide-white/70">
-                    <Link
-                      href="/dashboard"
-                      className="flex min-h-11 items-center justify-center px-3 text-center text-[13px] font-bold text-brand-700 transition-colors hover:bg-white/50"
-                    >
-                      Go to Owner Dashboard
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={handleAdminLogout}
-                      className="flex min-h-11 items-center justify-center px-3 text-[13px] font-bold text-ink-2 transition-colors hover:bg-white/50"
-                    >
-                      Sign out
-                    </button>
-                  </div>
-                </InfoBanner>
-              )}
-
-              <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3 sm:mt-6 sm:space-y-4">
-                <Input
-                  label="Admin Email Address"
-                  type="email"
-                  placeholder="admin@yourdomain.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoFocus
-                  disabled={submitting}
-                  leading={<Mail />}
-                />
-
-                <Input
-                  label="Admin Password"
-                  type="password"
-                  placeholder="••••••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  disabled={submitting}
-                  leading={<Lock />}
-                />
-
-                {authError && (
-                  <InfoBanner tone="danger" title="Sign-in failed" description={authError} className="animate-shake" />
-                )}
-
-                <Button type="submit" size="full" variant="solid" loading={submitting}>
-                  Sign In to Admin Console
-                </Button>
-              </form>
-
-              {/* Admin is a separate console (its own host) — there is no app
-                  "home" to return to here, so we just show the access notice. */}
-              <div className="mt-4 sm:mt-6 flex items-center justify-center gap-3 border-t border-line pt-3 text-xs">
-                <span className="font-semibold text-muted">Authorized personnel only</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <AdminLogin
+        email={email}
+        password={password}
+        authError={authError}
+        submitting={submitting}
+        signedInButNotAdmin={signedInButNotAdmin}
+        onEmailChange={setEmail}
+        onPasswordChange={setPassword}
+        onSubmit={handleAuthSubmit}
+        onLogout={handleAdminLogout}
+      />
     );
   }
 
@@ -792,6 +512,11 @@ export default function SuperAdminPortalPage() {
   const bellTarget: AdminTab | null = can('support.manage') ? 'support' : can('logs.view') ? 'logs' : null;
   const bellCount = bellTarget === 'logs' ? errorLogCount : 0;
 
+  // The header shows the PGPass logo on the Dashboard tab, and the active tab's
+  // icon + label on every other tab (mirrors the owner/resident global header).
+  const activeTabDef = tabDefs.find((t) => t.id === activeTab);
+  const showHeaderTitle = !!activeTabDef && activeTab !== 'telemetry';
+
   // Identity (Firebase user) for the greeting + avatar.
   const adminName = currentUser.displayName?.trim() || '';
   const firstName = adminName.split(/\s+/)[0] || 'Admin';
@@ -864,9 +589,20 @@ export default function SuperAdminPortalPage() {
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <span className="flex min-w-0 items-center">
-            <Logo size={36} />
-          </span>
+          {showHeaderTitle && activeTabDef ? (
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[image:var(--grad-brand-soft)] text-brand-700">
+                <activeTabDef.icon className="h-5 w-5" strokeWidth={2.1} />
+              </span>
+              <span className="truncate text-[18px] font-extrabold leading-tight tracking-[-0.02em] text-ink">
+                {activeTabDef.label}
+              </span>
+            </span>
+          ) : (
+            <span className="flex min-w-0 items-center">
+              <Logo size={36} />
+            </span>
+          )}
 
           <div className="flex shrink-0 items-center gap-2.5">
             {bellTarget && (
@@ -979,7 +715,7 @@ export default function SuperAdminPortalPage() {
                   {upgradeRequests.map((req) => (
                     <div key={req.id} className="app-card flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
                       <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                        <IconBubble icon="rupee-badge" tint="mint" size={48} />
+                        <IconBubble icon="rupee-badge" tint="mint" size={40} />
                         <div className="min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-[15px] font-bold text-ink">
@@ -1294,7 +1030,7 @@ export default function SuperAdminPortalPage() {
                         <section className="app-card p-4 sm:p-5">
                           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                             <div className="flex min-w-0 items-start gap-3.5">
-                              <IconTile icon="building" tint="violet" size={56} />
+                              <IconTile icon="building" tint="violet" size={44} />
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <h2 className="text-lg font-extrabold tracking-[-0.02em] text-ink sm:text-xl">

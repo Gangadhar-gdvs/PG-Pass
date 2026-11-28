@@ -175,7 +175,7 @@ export default function MaintenancePage() {
             return (
               <article key={t.id} className="app-card flex flex-col gap-3.5 p-4 sm:p-5">
                 <div className="flex items-start gap-3">
-                  <IconBubble icon={v.icon} tint={v.tint} size={48} />
+                  <IconBubble icon={v.icon} tint={v.tint} size={40} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-[15px] font-bold leading-snug text-ink">

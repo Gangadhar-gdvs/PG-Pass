@@ -390,10 +390,10 @@ export function TenantPortalView({ token }: TenantPortalViewProps) {
 
         {/* Contact PG Manager Action */}
         {portalData.pg.phone && (
-          <section id="portal-contact" className="app-card scroll-mt-24 p-4 sm:p-5">
+          <section id="portal-contact" className="app-card scroll-mt-24 p-3.5 sm:p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-center gap-3">
-                <IconBubble icon="person" tint="mint" size={44} />
+                <IconBubble icon="person" tint="mint" size={38} />
                 <span className="text-[15px] font-bold text-ink">Need help with your stay?</span>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">

@@ -19,7 +19,7 @@ export default function OwnerNotificationsPage() {
   const [composeOpen, setComposeOpen] = useState(false);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PageHeader
         icon="bell"
         tint="violet"
@@ -105,7 +105,7 @@ function ComposeDrawer({
 
   return (
     <Drawer isOpen={open} onClose={onClose} title="New notification" width="md">
-      <div className="space-y-4">
+      <div className="space-y-5">
         <Input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
         <textarea
           placeholder="Message"

@@ -208,7 +208,14 @@ function StaffPageInner() {
 
   if (loadError) {
     return (
-      <div className="max-w-4xl mx-auto">
+      <div className="max-w-4xl mx-auto space-y-5">
+        <PageHeader
+          icon="staff"
+          tint="indigo"
+          title="Staff & Warden"
+          highlight="Delegation"
+          subtitle="Delegate resident check-ins and rent payment recording with scoped RBAC."
+        />
         <LoadError
           message={loadError}
           onRetry={() => {
@@ -306,7 +313,7 @@ function StaffPageInner() {
                 (p) => p in STAFF_PERMISSION_LABELS
               );
               return (
-                <div key={staffUid} className="py-4 first:pt-1 last:pb-1">
+                <div key={staffUid} className="py-3 first:pt-1 last:pb-1">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex min-w-0 items-start gap-3">
                       <Avatar name={staff.name} size="lg" />

@@ -132,7 +132,7 @@ export default function GuestsPage() {
             {guests.map((g) => {
               const isActive = g.status === 'active';
               return (
-                <li key={g.id} className="py-3.5 first:pt-1 last:pb-1">
+                <li key={g.id} className="py-3 first:pt-1 last:pb-1">
                   <div className="flex items-start gap-3">
                     <Avatar name={g.name} size="lg" />
                     <div className="min-w-0 flex-1">

@@ -89,16 +89,16 @@ function KpiTile({
 
   if (wide) {
     return (
-      <div className={`tint-card tint-${t} relative flex h-full items-center gap-3.5 px-4 py-3.5 sm:px-5`}>
+      <div className={`tint-card tint-${t} relative flex h-full items-center gap-3 px-3.5 py-3 sm:px-4`}>
         {status}
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]">
-          <Icon3D name={icon} size={36} />
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]">
+          <Icon3D name={icon} size={30} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[13.5px] font-bold text-ink-2">{label}</div>
-          {sub && <div className="line-clamp-2 text-[12px] font-medium leading-snug text-muted">{sub}</div>}
+          <div className="text-[13px] font-bold text-ink-2">{label}</div>
+          {sub && <div className="line-clamp-2 text-[11.5px] font-medium leading-snug text-muted">{sub}</div>}
         </div>
-        <div className="shrink-0 pr-2 text-right font-mono-numbers text-[20px] font-extrabold leading-tight tracking-[-0.02em] text-ink sm:text-[24px]">
+        <div className="shrink-0 pr-1 text-right font-mono-numbers text-[18px] font-extrabold leading-tight tracking-[-0.02em] text-ink sm:text-[20px]">
           {value}
         </div>
       </div>
@@ -107,17 +107,17 @@ function KpiTile({
 
   return (
     <div
-      className={`tint-card tint-${t} relative flex h-full flex-col items-center justify-center gap-1 px-2.5 pt-3.5 pb-3 text-center`}
+      className={`tint-card tint-${t} relative flex h-full flex-col items-center justify-center gap-1 px-2 pt-3 pb-2.5 text-center`}
     >
       {status}
-      <span className="grid h-11 place-items-center">
-        <Icon3D name={icon} size={40} />
+      <span className="grid h-9 place-items-center">
+        <Icon3D name={icon} size={32} />
       </span>
-      <span className="mt-0.5 font-mono-numbers text-[19px] font-extrabold leading-tight tracking-[-0.02em] text-ink sm:text-[22px]">
+      <span className="font-mono-numbers text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-ink sm:text-[19px]">
         {value}
       </span>
-      <span className="text-[11.5px] font-semibold leading-tight text-ink-2 sm:text-xs">{label}</span>
-      {sub && <span className="text-[11px] font-medium leading-snug text-muted">{sub}</span>}
+      <span className="text-[11px] font-semibold leading-tight text-ink-2 sm:text-[11.5px]">{label}</span>
+      {sub && <span className="text-[10.5px] font-medium leading-snug text-muted">{sub}</span>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Drawer } from '@/components/ui/drawer';
 import { Icon3D } from '@/components/brand/Icon3D';
 import { GlobalHeader } from '@/components/layout/GlobalHeader';
+import { PageHeaderProvider } from '@/components/layout/PageHeaderContext';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Home, Search, LogOut, Compass } from 'lucide-react';
 
@@ -34,22 +35,23 @@ export function ResidentShell({ children }: { children: React.ReactNode }) {
     <div className="theme-resident min-h-screen flex flex-col">
       <IdleLogout role="resident" redirectTo="/resident/login" />
 
-      {/* Shared global app bar on every page — logo · bell · profile, transparent
-          at the top and solid-on-scroll. The bell opens the resident
-          notifications page; the avatar opens the existing profile drawer. */}
-      <GlobalHeader
-        logoHref="/resident/home"
-        avatarName={name}
-        unreadCount={unreadCount}
-        onBell={() => router.push('/resident/notifications')}
-        onProfile={() => setProfileOpen(true)}
-        maxWidth="max-w-2xl"
-      />
+      <PageHeaderProvider>
+        {/* Shared global app bar on every page — logo·bell·profile (or the page's
+            icon+title on inner pages), transparent at top and solid-on-scroll. */}
+        <GlobalHeader
+          logoHref="/resident/home"
+          avatarName={name}
+          unreadCount={unreadCount}
+          onBell={() => router.push('/resident/notifications')}
+          onProfile={() => setProfileOpen(true)}
+          maxWidth="max-w-2xl"
+        />
 
-      {/* overflow-x-CLIP keeps sticky page headers working (hidden would not). */}
-      <main className="flex-1 overflow-x-clip px-4 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 max-w-2xl mx-auto w-full">
-        <div className="animate-fade-up">{children}</div>
-      </main>
+        {/* overflow-x-CLIP keeps sticky page headers working (hidden would not). */}
+        <main className="flex-1 overflow-x-clip px-4 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 max-w-2xl mx-auto w-full">
+          <div className="animate-fade-up">{children}</div>
+        </main>
+      </PageHeaderProvider>
 
       <BottomTabBar
         primary={[
@@ -75,7 +77,7 @@ export function ResidentShell({ children }: { children: React.ReactNode }) {
             onClick={() => setProfileOpen(false)}
             className="tint-card tint-sky flex items-center gap-3 p-4 press"
           >
-            <Icon3D name="home-blue" size={38} />
+            <Icon3D name="home-blue" size={32} />
             <div className="min-w-0">
               <span className="block text-[15px] font-extrabold text-ink">Discover PGs</span>
               <span className="block text-xs font-medium text-ink-2/75">Find and join a PG near you</span>

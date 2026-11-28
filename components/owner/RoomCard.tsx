@@ -90,7 +90,7 @@ export function RoomCard({
     <div className="app-card flex h-full flex-col gap-3.5 p-4 text-left sm:p-5">
       {/* ROOM HEADER */}
       <div className="flex items-start gap-3">
-        <IconTile icon="house" tint="violet" size={44} />
+        <IconTile icon="house" tint="violet" size={38} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <h4 className="text-base font-extrabold tracking-[-0.015em] text-ink">

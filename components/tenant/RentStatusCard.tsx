@@ -192,7 +192,7 @@ export function RentStatusCard({
       {/* Primary Rent Status Ticket */}
       <InfoBanner
         tone={tone}
-        icon={<Icon3D name={isPaid ? 'check' : isVerify ? 'calendar-clock' : 'alert'} size={56} />}
+        icon={<Icon3D name={isPaid ? 'check' : isVerify ? 'calendar-clock' : 'alert'} size={40} />}
         title={
           <>
             <span className="block text-[12.5px] font-bold opacity-75">Billing Cycle · {period}</span>
@@ -236,9 +236,9 @@ export function RentStatusCard({
 
       {/* If Paid -> Numbered Receipt Box */}
       {isPaid ? (
-        <section className="app-card p-4 sm:p-5 space-y-4 text-left">
+        <section className="app-card p-3.5 sm:p-4 space-y-4 text-left">
           <div className="flex items-start gap-3">
-            <IconTile icon="doc-green" tint="mint" size={48} />
+            <IconTile icon="doc-green" tint="mint" size={40} />
             <div className="min-w-0">
               <h3 className="text-[15.5px] font-bold leading-snug text-ink">
                 Official Digital Rent Receipt
@@ -276,9 +276,9 @@ export function RentStatusCard({
         </section>
       ) : (
         /* If Pending/Overdue -> UPI Settlement & Claim Flow */
-        <section className="app-card p-4 sm:p-5 space-y-4 text-left">
+        <section className="app-card p-3.5 sm:p-4 space-y-4 text-left">
           <div className="flex items-start gap-3">
-            <IconTile icon="wallet" tint="violet" size={48} />
+            <IconTile icon="wallet" tint="violet" size={40} />
             <div className="min-w-0">
               <h3 className="text-[15.5px] font-bold leading-snug text-ink">
                 Direct Bank Settlement via UPI (0% Fee)

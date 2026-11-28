@@ -65,9 +65,9 @@ export function GmailConnectCard() {
   if (!status || !status.available) return null;
 
   return (
-    <section className="app-card p-4 sm:p-5">
+    <section className="app-card p-3.5 sm:p-4">
       <div className="mb-4 flex items-center gap-3">
-        <IconTile icon="bell" tint="peach" size={48} />
+        <IconTile icon="bell" tint="peach" size={40} />
         <div className="min-w-0">
           <h2 className="text-[17px] font-bold leading-snug tracking-[-0.015em] text-ink">Rent reminders from your Gmail</h2>
           <p className="mt-0.5 text-[13px] font-medium leading-relaxed text-muted">

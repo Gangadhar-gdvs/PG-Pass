@@ -73,6 +73,9 @@ export function Icon3D({
   return (
     // Plain <img>: these are tiny pre-optimised PNGs; next/image would add a
     // wrapper + optimiser round-trip for no gain.
+    // `loading="eager"` (not lazy): these icons are almost always above the fold
+    // (stat tiles, headers, quick actions). Lazy-loading tiny icons made them pop
+    // in late after the page rendered — eager shows them immediately.
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={`/brand/icons/${ICON3D[name]}.png`}
@@ -80,7 +83,7 @@ export function Icon3D({
       aria-hidden={alt ? undefined : true}
       width={size}
       height={size}
-      loading="lazy"
+      loading="eager"
       decoding="async"
       draggable={false}
       className={`inline-block shrink-0 object-contain select-none drop-shadow-[0_4px_6px_rgba(70,40,160,0.18)] ${className}`}

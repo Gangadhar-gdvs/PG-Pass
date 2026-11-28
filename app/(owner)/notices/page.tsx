@@ -189,7 +189,7 @@ export default function OwnerNoticesPage() {
                 className={`app-card p-4 sm:p-5 ${n.pinned ? 'ring-1 ring-brand-200' : ''}`}
               >
                 <div className="flex items-start gap-3">
-                  <IconBubble icon="megaphone" tint="violet" size={48} />
+                  <IconBubble icon="megaphone" tint="violet" size={40} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="pt-0.5 text-[15px] font-bold leading-snug text-ink break-words">{n.title}</h3>

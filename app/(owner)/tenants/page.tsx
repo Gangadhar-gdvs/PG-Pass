@@ -314,7 +314,7 @@ export default function TenantsPage() {
           >
             <ul className="divide-y divide-line stagger">
               {pagedTenants.map((t) => (
-                <li key={t.id} className="py-3.5 first:pt-1 last:pb-1">
+                <li key={t.id} className="py-3 first:pt-1 last:pb-1">
                   <div className="flex items-center gap-3">
                     <Avatar name={t.name} size="lg" />
                     <div className="min-w-0 flex-1">

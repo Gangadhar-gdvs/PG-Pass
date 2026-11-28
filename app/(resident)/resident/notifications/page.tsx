@@ -9,7 +9,7 @@ export default function ResidentNotificationsPage() {
   const { notifications, loading, unreadCount, markRead, markAllRead } = useNotifications();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PageHeader
         icon="bell"
         tint="violet"

@@ -125,9 +125,9 @@ export function PgPhotoGallery({ propertyId }: { propertyId?: string }) {
   return (
     <section className="app-card space-y-5 p-4 sm:p-6">
       <div className="flex items-start gap-3.5">
-        <GlyphTile icon={Camera} tone="brand" size={48} />
+        <GlyphTile icon={Camera} tone="brand" size={40} />
         <div className="min-w-0">
-          <h2 className="text-[17px] font-bold tracking-[-0.015em] text-ink">PG Photo Gallery</h2>
+          <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-ink">PG Photo Gallery</h2>
           <p className="mt-0.5 text-[13px] font-medium leading-relaxed text-muted">
             Public photos shown to prospective residents. Show rooms, bathrooms, common areas, food and
             amenities — good photos attract more residents.
@@ -171,7 +171,7 @@ export function PgPhotoGallery({ propertyId }: { propertyId?: string }) {
         {/* Add-photo zone */}
         <div className="flex flex-col gap-4 rounded-[22px] border-2 border-dashed border-brand-200 bg-white/60 p-3.5 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <IconBubble icon={<ImagePlus className="h-5 w-5" />} tint="violet" size={46} />
+            <IconBubble icon={<ImagePlus className="h-5 w-5" />} tint="violet" size={40} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2 text-[13px] font-bold text-ink">
                 <span>Photos</span>

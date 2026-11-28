@@ -161,7 +161,7 @@ export function StatsRow({
   const roomCount = new Set(beds.map((b) => `${b.propertyId ?? ''}|${b.floor}|${b.roomNumber}`)).size;
 
   return (
-    <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="stagger grid grid-cols-2 gap-2.5 lg:grid-cols-4">
       <StatTile
         icon="house"
         tint="violet"
@@ -205,14 +205,14 @@ function OverviewRow({
   sub?: string;
 }) {
   return (
-    <div className="flex items-center gap-3 py-1.5">
-      <IconBubble icon={icon} tint={tint} size={38} />
+    <div className="flex items-center gap-2.5 py-1">
+      <IconBubble icon={icon} tint={tint} size={32} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <span className="text-[13px] font-semibold text-ink-2">{label}</span>
-          <span className="font-mono-numbers text-[15px] font-extrabold tracking-[-0.01em] text-ink">{value}</span>
+          <span className="text-[12.5px] font-semibold text-ink-2">{label}</span>
+          <span className="font-mono-numbers text-[14.5px] font-extrabold tracking-[-0.01em] text-ink">{value}</span>
         </div>
-        {sub && <div className="text-[11.5px] font-medium text-muted">{sub}</div>}
+        {sub && <div className="text-[11px] font-medium text-muted">{sub}</div>}
       </div>
     </div>
   );
@@ -256,7 +256,7 @@ export function StatsBar({
       {/* Donut occupancy + collected / pending figures (matches design ref) */}
       <div className="flex flex-col items-center gap-4 @xs:flex-row">
         <div className="flex shrink-0 flex-col items-center gap-2.5">
-          <DonutChart percent={occupancyRate} size={120} stroke={14} sublabel="Occupancy" />
+          <DonutChart percent={occupancyRate} size={104} stroke={13} sublabel="Occupancy" />
           <span className="chip font-mono-numbers font-bold">
             {occupiedBeds} / {totalBeds} occupied
           </span>

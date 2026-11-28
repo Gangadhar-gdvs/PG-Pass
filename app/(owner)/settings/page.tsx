@@ -156,7 +156,14 @@ function SettingsPageInner() {
 
   if (loadError) {
     return (
-      <div className="max-w-3xl mx-auto">
+      <div className="max-w-3xl mx-auto space-y-5">
+        <PageHeader
+          icon="tools-purple"
+          tint="slate"
+          title="Property & Banking"
+          highlight="Settings"
+          subtitle="Configure payment endpoints and official details for compliant rent receipts."
+        />
         <LoadError message={loadError} onRetry={() => { setLoading(true); setLoadError(null); setReloadKey((k) => k + 1); }} />
       </div>
     );

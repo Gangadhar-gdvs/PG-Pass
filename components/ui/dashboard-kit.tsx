@@ -3,8 +3,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react';
-import { Icon3D, IconBubble, IconTile, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
+import { Icon3D, IconBubble, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 import { Illustration, type IllustrationName } from '@/components/brand/Illustration';
+import { usePublishPageHeader } from '@/components/layout/PageHeaderContext';
 
 /**
  * PGPass page kit — the building blocks of the reference screens, shared by
@@ -33,13 +34,17 @@ function renderIcon(icon: Icon3DName | React.ReactNode, size: number) {
 
 /* ---------------- Small arrow circle (→) ---------------- */
 
-export function ArrowDot({ className = '' }: { className?: string }) {
+export function ArrowDot({ size = 'md', className = '' }: { size?: 'sm' | 'md'; className?: string }) {
+  // Explicit size variants (not className overrides) so the dot size is
+  // deterministic — not dependent on Tailwind class-generation order.
+  const box = size === 'sm' ? 'h-4 w-4' : 'h-6 w-6';
+  const arrow = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3.5 w-3.5';
   return (
     <span
-      className={`inline-grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/80 text-brand shadow-[0_4px_10px_-6px_rgba(70,40,160,0.5)] ${className}`}
+      className={`inline-grid ${box} shrink-0 place-items-center rounded-full bg-white/80 text-brand shadow-[0_4px_10px_-6px_rgba(70,40,160,0.5)] ${className}`}
       aria-hidden="true"
     >
-      <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.6} />
+      <ArrowRight className={arrow} strokeWidth={2.6} />
     </span>
   );
 }
@@ -88,7 +93,7 @@ export function HeroHeader({
                 {eyebrow}
               </span>
             )}
-            <h1 className="mt-3 text-[26px] sm:text-[34px] font-extrabold leading-[1.08] tracking-[-0.03em] text-ink">
+            <h1 className="mt-2.5 text-[23px] sm:text-[30px] font-extrabold leading-[1.08] tracking-[-0.03em] text-ink">
               {title}
               {highlight && (
                 <>
@@ -97,7 +102,7 @@ export function HeroHeader({
                 </>
               )}
             </h1>
-            {subtitle && <p className="mt-2 text-sm sm:text-[15px] font-medium text-ink-2">{subtitle}</p>}
+            {subtitle && <p className="mt-1.5 text-[13.5px] sm:text-[14.5px] font-medium text-ink-2">{subtitle}</p>}
             <span aria-hidden className="mt-2 block h-[3px] w-40 max-w-full rounded-full bg-[linear-gradient(90deg,#8B5CF6,rgba(139,92,246,0))]" />
             {meta && <div className="mt-3">{meta}</div>}
           </div>
@@ -108,13 +113,13 @@ export function HeroHeader({
             <Illustration name={illustration} width={420} priority float />
           </div>
         )}
-        {children && <div className={`relative z-10 mt-5 flex flex-wrap items-center gap-2 ${actionsClassName}`}>{children}</div>}
+        {children && <div className={`relative z-10 mt-4 flex flex-wrap items-center gap-2 ${actionsClassName}`}>{children}</div>}
       </section>
     );
   }
 
   return (
-    <section className="hero-gradient relative overflow-hidden px-5 pt-5 pb-5 sm:px-6 sm:pt-6">
+    <section className="hero-gradient relative overflow-hidden px-4 pt-4 pb-4 sm:px-5 sm:pt-5">
       {/* soft light blooms */}
       <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/25 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -left-12 bottom-[-40px] h-32 w-32 rounded-full bg-[#C9B0FF]/30 blur-2xl" />
@@ -125,9 +130,9 @@ export function HeroHeader({
       )}
       <div className="relative z-10 flex items-start justify-between gap-3">
         <div className="min-w-0 max-w-[60%] sm:max-w-[58%]">
-          <p className="text-[15px] sm:text-base font-semibold text-white/90">{title}</p>
+          <p className="text-[14px] sm:text-[15px] font-semibold text-white/90">{title}</p>
           {highlight && (
-            <h1 className="mt-0.5 text-[24px] sm:text-[30px] font-extrabold leading-[1.1] tracking-[-0.025em] text-white">
+            <h1 className="mt-0.5 text-[22px] sm:text-[27px] font-extrabold leading-[1.1] tracking-[-0.025em] text-white">
               {highlight}
               {eyebrow && (
                 <span className="ml-2 inline-flex translate-y-[-3px] items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 align-middle text-xs font-bold text-white ring-1 ring-white/25 backdrop-blur-sm [&>svg]:h-3.5 [&>svg]:w-3.5">
@@ -147,7 +152,7 @@ export function HeroHeader({
         {right && <div className="shrink-0">{right}</div>}
       </div>
       {children && (
-        <div className={`relative z-10 mt-5 flex max-w-[60%] flex-wrap items-center gap-2 ${actionsClassName}`}>{children}</div>
+        <div className={`relative z-10 mt-4 flex max-w-[60%] flex-wrap items-center gap-2 ${actionsClassName}`}>{children}</div>
       )}
     </section>
   );
@@ -206,16 +211,37 @@ export function PageHeader({
   actions?: React.ReactNode;
   className?: string;
 }) {
-  // Plain in-content page heading (icon + title + optional subtitle/actions).
-  // The sticky app bar is now owned by the shared GlobalHeader (mounted once per
-  // shell); this is just the page's title row and scrolls with the content. It
-  // keeps the `actions` slot (desktop inline, mobile below) and `back` link so no
-  // page loses functionality — only the frosted-bar chrome and stickiness are gone.
+  // The page's title + icon are published UP to the shared GlobalHeader (shown as
+  // "<icon> <title>" on the left, replacing the PGPass logo on inner pages). This
+  // component therefore renders only what remains in-content: an optional `back`
+  // button, the `subtitle`, and the `actions` — so no page loses functionality.
+  const publish = usePublishPageHeader();
+  const headerTitle = highlight ? (
+    <>
+      {title}
+      <span className="text-gradient"> {highlight}</span>
+    </>
+  ) : (
+    title
+  );
+  // Publish on mount / when the title/icon changes; clear on unmount so leaving an
+  // inner page restores the logo (and home pages, which don't render a PageHeader,
+  // keep the logo). Title is JSON-independent, so depend on the primitives we can.
+  // useLayoutEffect (SSR-safe shim) so the title is published BEFORE the browser
+  // paints — no logo→title flash on client navigation. Falls back to useEffect on
+  // the server where layout effects don't run.
+  const useIsoLayoutEffect = typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
+  useIsoLayoutEffect(() => {
+    publish({ title: headerTitle, icon, tint });
+    return () => publish(null);
+  }, [title, highlight, icon, tint]);
+
+  const hasRow = back || subtitle || actions;
+  if (!hasRow) return null;
+
   return (
     <>
-      <header
-        className={`flex items-center gap-3 sm:gap-3.5 mb-1 ${className}`}
-      >
+      <header className={`flex items-center gap-3 sm:gap-3.5 mb-1 ${className}`}>
         {back && (
           <Link
             href={back.href}
@@ -225,17 +251,7 @@ export function PageHeader({
             <ArrowLeft className="h-5 w-5" />
           </Link>
         )}
-        {icon &&
-          (isIconName(icon) ? (
-            <IconTile icon={icon} tint={tint} size={44} className="sm:!h-12 sm:!w-12" />
-          ) : (
-            <span className="shrink-0">{icon}</span>
-          ))}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[19px] sm:text-[23px] font-extrabold leading-tight tracking-[-0.025em] text-ink">
-            {title}
-            {highlight && <span className="text-gradient"> {highlight}</span>}
-          </h1>
           {subtitle && (
             <p className="truncate text-[12.5px] sm:text-[13.5px] font-medium text-muted">{subtitle}</p>
           )}
@@ -275,27 +291,27 @@ export function StatTile({
   const interactive = Boolean(href || onClick);
   const body =
     align === 'center' ? (
-      <div className={`tint-card tint-${tint} flex h-full flex-col items-center justify-center gap-1.5 px-2.5 pt-3.5 pb-3 text-center ${interactive ? 'press lift' : ''}`}>
-        <span className="grid h-11 place-items-center">{renderIcon(icon, 40)}</span>
-        <span className="mt-0.5 max-w-full break-words text-[17px] min-[380px]:text-[19px] sm:text-[22px] font-extrabold font-mono-numbers leading-tight tracking-[-0.02em] text-ink">
+      <div className={`tint-card tint-${tint} flex h-full flex-col items-center justify-center gap-1 px-2 pt-3 pb-2.5 text-center ${interactive ? 'press lift' : ''}`}>
+        <span className="grid h-9 place-items-center">{renderIcon(icon, 32)}</span>
+        <span className="max-w-full break-words text-[16px] min-[380px]:text-[17px] sm:text-[19px] font-extrabold font-mono-numbers leading-tight tracking-[-0.02em] text-ink">
           {value}
         </span>
-        <span className="flex items-center gap-1 text-[11.5px] sm:text-xs font-semibold leading-tight text-ink-2">
+        <span className="flex items-center gap-1 text-[11px] sm:text-[11.5px] font-semibold leading-tight text-ink-2">
           <span className="line-clamp-2">{label}</span>
-          {interactive && <ArrowDot className="h-5 w-5 [&>svg]:h-3 [&>svg]:w-3" />}
+          {interactive && <ArrowDot size="sm" />}
         </span>
-        {caption && <span className="text-[11px] font-medium leading-tight text-ink-2/70">{caption}</span>}
-        {delta && <span className="text-[11px] font-bold text-success-ink">{delta}</span>}
+        {caption && <span className="text-[10.5px] font-medium leading-tight text-ink-2/70">{caption}</span>}
+        {delta && <span className="text-[10.5px] font-bold text-success-ink">{delta}</span>}
       </div>
     ) : (
-      <div className={`tint-card tint-${tint} flex h-full items-center gap-3 p-3.5 ${interactive ? 'press lift' : ''}`}>
-        <span className="icon-bubble bg-white/70" style={{ width: 46, height: 46, background: 'rgba(255,255,255,0.75)' }}>
-          {renderIcon(icon, 30)}
+      <div className={`tint-card tint-${tint} flex h-full items-center gap-2.5 p-3 ${interactive ? 'press lift' : ''}`}>
+        <span className="icon-bubble bg-white/70" style={{ width: 40, height: 40, background: 'rgba(255,255,255,0.75)' }}>
+          {renderIcon(icon, 26)}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-xl font-extrabold font-mono-numbers leading-tight tracking-[-0.02em] text-ink truncate">{value}</div>
-          <div className="text-xs font-semibold text-ink-2 truncate">{label}</div>
-          {caption && <div className="text-[11px] font-medium text-ink-2/70 truncate">{caption}</div>}
+          <div className="text-[17px] font-extrabold font-mono-numbers leading-tight tracking-[-0.02em] text-ink truncate">{value}</div>
+          <div className="text-[11.5px] font-semibold text-ink-2 truncate">{label}</div>
+          {caption && <div className="text-[10.5px] font-medium text-ink-2/70 truncate">{caption}</div>}
         </div>
         {delta && <span className="text-[11px] font-bold text-success-ink">{delta}</span>}
         {interactive && <ArrowDot />}
@@ -337,9 +353,9 @@ export function SectionHeader({
     </span>
   );
   return (
-    <div className={`mb-3 flex items-center justify-between gap-3 ${className}`}>
-      <h2 className="flex min-w-0 items-center gap-2.5 text-[17px] font-bold tracking-[-0.015em] text-ink">
-        {icon && <span className="grid shrink-0 place-items-center">{renderIcon(icon, 28)}</span>}
+    <div className={`mb-2.5 flex items-center justify-between gap-3 ${className}`}>
+      <h2 className="flex min-w-0 items-center gap-2 text-[15.5px] font-bold tracking-[-0.015em] text-ink">
+        {icon && <span className="grid shrink-0 place-items-center">{renderIcon(icon, 24)}</span>}
         <span className="truncate">{title}</span>
       </h2>
       {action ??
@@ -376,7 +392,7 @@ export function SectionCard({
   bodyClassName?: string;
 }) {
   return (
-    <section className={`app-card p-4 sm:p-5 ${className}`}>
+    <section className={`app-card p-3.5 sm:p-4 ${className}`}>
       {title && (
         <SectionHeader title={title} icon={icon} href={href} onSeeAll={onSeeAll} actionLabel={actionLabel} action={action} />
       )}
@@ -426,18 +442,18 @@ export function QuickActionGrid({
       {actions.map((a) => {
         const inner =
           layout === 'list' ? (
-            <div className={`tint-card tint-${a.tint || 'violet'} flex h-full items-center gap-3 px-3.5 py-3.5 text-left press lift`}>
-              <span className="grid shrink-0 place-items-center">{renderIcon(a.icon, 46)}</span>
+            <div className={`tint-card tint-${a.tint || 'violet'} flex h-full items-center gap-2.5 px-3 py-3 text-left press lift`}>
+              <span className="grid shrink-0 place-items-center">{renderIcon(a.icon, 40)}</span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-bold leading-tight text-ink">{a.label}</span>
-                {a.description && <span className="mt-0.5 block text-xs font-medium text-ink-2/75">{a.description}</span>}
+                <span className="block text-[13.5px] font-bold leading-tight text-ink">{a.label}</span>
+                {a.description && <span className="mt-0.5 block text-[11.5px] font-medium text-ink-2/75">{a.description}</span>}
               </span>
               <ArrowDot />
             </div>
           ) : (
-            <div className={`tint-card tint-${a.tint || 'violet'} flex h-full flex-col items-center justify-center gap-2 px-1.5 py-3.5 text-center press lift`}>
-              <span className="grid h-10 place-items-center">{renderIcon(a.icon, 38)}</span>
-              <span className="text-[12px] sm:text-[13px] font-bold leading-tight text-ink">{a.label}</span>
+            <div className={`tint-card tint-${a.tint || 'violet'} flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-3 text-center press lift`}>
+              <span className="grid h-9 place-items-center">{renderIcon(a.icon, 32)}</span>
+              <span className="max-w-full break-words text-[11.5px] sm:text-[12.5px] font-bold leading-tight text-ink">{a.label}</span>
             </div>
           );
         if (a.href) {
@@ -579,7 +595,7 @@ export function InfoBanner({
   title,
   description,
   icon,
-  iconSize = 40,
+  iconSize = 34,
   action,
   children,
   className = '',
@@ -588,7 +604,7 @@ export function InfoBanner({
   title?: React.ReactNode;
   description?: React.ReactNode;
   icon?: Icon3DName | React.ReactNode;
-  /** Size of the 3D icon in px (default 40). */
+  /** Size of the 3D icon in px (default 34). */
   iconSize?: number;
   action?: React.ReactNode;
   children?: React.ReactNode;
@@ -599,12 +615,12 @@ export function InfoBanner({
     <div
       className={`relative overflow-hidden rounded-[22px] border border-white/90 ${t.bg} shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_26px_-16px_rgba(70,40,160,0.35)] ${className}`}
     >
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+      <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <span className="grid shrink-0 place-items-center">{renderIcon(icon ?? t.icon, iconSize)}</span>
           <div className="min-w-0">
-            {title && <div className={`text-[15px] font-extrabold leading-snug ${t.title}`}>{title}</div>}
-            {description && <div className={`mt-0.5 text-[13px] font-medium leading-relaxed ${t.text}`}>{description}</div>}
+            {title && <div className={`text-[14px] font-extrabold leading-snug ${t.title}`}>{title}</div>}
+            {description && <div className={`mt-0.5 text-[12.5px] font-medium leading-relaxed ${t.text}`}>{description}</div>}
           </div>
         </div>
         {action && <div className="shrink-0 sm:ml-2">{action}</div>}

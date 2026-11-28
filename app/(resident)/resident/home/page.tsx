@@ -16,6 +16,7 @@ import { IconTile } from '@/components/brand/Icon3D';
 interface Tenancy {
   tenantId: string;
   pgName: string;
+  area?: string;
   bedLabel?: string;
   roomNumber?: string;
   active: boolean;
@@ -56,11 +57,15 @@ export default function ResidentHome() {
     );
   }
 
-  // The resident's current PG (first active tenancy) — shown as the location chip.
-  const currentPg = tenancies.find((t) => t.active)?.pgName;
+  // The resident's current PG (first active tenancy) — shown as the location chip
+  // as "PG name, Area" (matches the reference), area omitted if unknown.
+  const activeTenancy = tenancies.find((t) => t.active);
+  const currentPg = activeTenancy
+    ? [activeTenancy.pgName, activeTenancy.area].filter(Boolean).join(', ')
+    : undefined;
 
   return (
-    <div className="space-y-6 pt-2">
+    <div className="space-y-5 pt-2">
       <HeroHeader
         variant="light"
         title="Hello,"
@@ -110,7 +115,7 @@ export default function ResidentHome() {
                 href={`/resident/tenancy/${t.tenantId}`}
                 className="app-card press lift flex items-center gap-3.5 p-3.5 sm:p-4"
               >
-                <IconTile icon="building" tint={t.active ? 'violet' : 'slate'} size={52} />
+                <IconTile icon="building" tint={t.active ? 'violet' : 'slate'} size={42} />
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-[15.5px] font-extrabold tracking-[-0.01em] text-ink">{t.pgName}</span>

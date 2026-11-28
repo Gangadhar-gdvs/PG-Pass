@@ -705,10 +705,13 @@ export default function OwnerDashboardPage() {
   // Greet the owner by name (staff see the PG name — the profile is the owner's).
   const ownerFirstLine = (owner.name || '').trim();
   const heroName = !isStaff && ownerFirstLine ? ownerFirstLine : owner.pgName;
+  // Location chip = "PG name, Area" (NOT the full street address — the reference
+  // shows a short, single-line place). Falls back gracefully if area/city unset.
+  const heroArea = (owner.area || owner.city || '').trim();
   const heroPlace =
     heroName === owner.pgName
-      ? owner.pgAddress || 'Live occupancy & automated rent settlement'
-      : [owner.pgName, owner.pgAddress].filter(Boolean).join(', ');
+      ? [owner.area, owner.city].filter(Boolean).join(', ') || 'Live occupancy & automated rent settlement'
+      : [owner.pgName, heroArea].filter(Boolean).join(', ') || owner.pgName;
   const periodLabel = isCurrentPeriod ? 'This Month' : labelPeriod(selectedPeriod);
   // Active residents (the live feed is capped at 100 → show "100+").
   const residentCount = `${tenants.length}${tenants.length >= 100 ? '+' : ''}`;
@@ -772,9 +775,9 @@ export default function OwnerDashboardPage() {
         title="Welcome back,"
         highlight={heroName}
         meta={
-          <span className="inline-flex items-start gap-1.5 text-[13px] font-medium text-white/85">
-            <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="line-clamp-2">{heroPlace}</span>
+          <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white/85">
+            <MapPin className="h-4 w-4 shrink-0" />
+            <span className="truncate">{heroPlace}</span>
           </span>
         }
       >
@@ -1167,8 +1170,8 @@ export default function OwnerDashboardPage() {
         {activeBedDrawer && (
           <div className="space-y-4 text-left">
             {activeBedDrawer.status === 'vacant' ? (
-              <div className="tint-card tint-slate flex flex-col items-center gap-1 px-6 py-7 text-center">
-                <Icon3D name="bed" size={56} />
+              <div className="tint-card tint-slate flex flex-col items-center gap-1 px-6 py-6 text-center">
+                <Icon3D name="bed" size={46} />
                 <span className="mt-2 text-[13px] font-medium text-muted">This bed is currently</span>
                 <span className="text-lg font-extrabold tracking-[-0.015em] text-ink">Vacant</span>
                 <span className="font-mono-numbers text-[15px] font-extrabold text-brand-700">

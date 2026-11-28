@@ -212,7 +212,7 @@ export default function ProfilePage() {
           </SectionCard>
 
           <Link href="/billing" className="tint-card tint-violet flex items-center gap-3.5 p-4 press lift">
-            <Icon3D name="wallet" size={44} />
+            <Icon3D name="wallet" size={38} />
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-semibold text-ink-2/75">Subscription</span>
               <span className="block text-[16px] font-extrabold text-ink">{PLAN_LABEL[plan] || plan} plan</span>

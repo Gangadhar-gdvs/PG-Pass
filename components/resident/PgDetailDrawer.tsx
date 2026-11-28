@@ -203,7 +203,7 @@ export function PgDetailDrawer({
           {/* Rating summary + location + contact */}
           <div className="app-card p-4 space-y-3">
             <div className="flex items-start gap-3">
-              <IconTile icon="building" tint="violet" size={48} />
+              <IconTile icon="building" tint="violet" size={40} />
               <div className="min-w-0 flex-1 space-y-1">
                 {(detail.listing.ratingCount ?? 0) > 0 ? (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

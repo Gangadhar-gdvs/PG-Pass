@@ -77,6 +77,7 @@ export class ResidentsService {
       ownerId: string;
       propertyId: string;
       pgName: string;
+      area?: string;
       upiId: string;
       bedLabel?: string;
       roomNumber?: string;
@@ -89,21 +90,27 @@ export class ResidentsService {
       tenancies.map(async (t) => {
         let pgName = '';
         let upiId = '';
+        let area = '';
         const propSnap = await adminDb
           .collection('properties')
           .doc(t.propertyId || t.ownerId)
           .get();
-        if (propSnap.exists) pgName = propSnap.data()?.pgName || '';
+        if (propSnap.exists) {
+          pgName = propSnap.data()?.pgName || '';
+          area = (propSnap.data()?.area as string) || (propSnap.data()?.city as string) || '';
+        }
         const ownerSnap = await adminDb.collection('owners').doc(t.ownerId).get();
         if (ownerSnap.exists) {
           pgName = pgName || ownerSnap.data()?.pgName || 'PG';
           upiId = ownerSnap.data()?.upiId || '';
+          area = area || (ownerSnap.data()?.area as string) || (ownerSnap.data()?.city as string) || '';
         }
         return {
           tenantId: t.id,
           ownerId: t.ownerId,
           propertyId: t.propertyId || t.ownerId,
           pgName,
+          area: area || undefined,
           upiId,
           bedLabel: t.bedLabel,
           roomNumber: t.roomNumber,

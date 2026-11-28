@@ -108,7 +108,7 @@ export default function OwnerReportsPage() {
 
       {!loading && summary && (
         <div className="app-card flex items-center gap-3.5 p-4 sm:p-5 animate-fade-up">
-          <IconBubble icon="wallet" tint="violet" size={48} />
+          <IconBubble icon="wallet" tint="violet" size={38} />
           <div className="min-w-0 flex-1">
             <span className="block text-[15px] font-bold text-ink">Net this month</span>
             <p className="mt-0.5 text-[12px] font-medium leading-snug text-muted">

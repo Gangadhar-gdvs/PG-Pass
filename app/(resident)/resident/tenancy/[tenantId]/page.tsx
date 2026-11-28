@@ -139,9 +139,17 @@ export default function TenancyDetail() {
   };
 
   if (loading) {
+    // Render the REAL header immediately (so the shared app-bar shows the page
+    // title at once); only the body is a skeleton.
     return (
-      <div className="space-y-5 pt-2" aria-busy="true">
-        <Skeleton className="h-11 w-28 rounded-full" />
+      <div className="space-y-5" aria-busy="true">
+        <PageHeader
+          back={{ href: '/resident/home', label: 'Back to My PGs' }}
+          icon="building"
+          tint="violet"
+          title="My"
+          highlight="Tenancy"
+        />
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-2.5 pt-2">
             <Skeleton className="h-6 w-20 rounded-full" />
@@ -162,7 +170,14 @@ export default function TenancyDetail() {
   }
   if (!data) {
     return (
-      <div className="pt-4">
+      <div className="space-y-5">
+        <PageHeader
+          back={{ href: '/resident/home', label: 'Back to My PGs' }}
+          icon="building"
+          tint="violet"
+          title="My"
+          highlight="Tenancy"
+        />
         <div className="app-card p-2">
           <EmptyState
             icon3d="alert"
@@ -303,7 +318,7 @@ export default function TenancyDetail() {
         {banner ? (
           <InfoBanner
             tone={banner.tone}
-            icon={<Icon3D name={banner.icon} size={52} />}
+            icon={<Icon3D name={banner.icon} size={40} />}
             title={
               <>
                 <span className="block text-[12.5px] font-bold opacity-75">Rent Status</span>
@@ -422,7 +437,7 @@ export default function TenancyDetail() {
                 const date = formatDateIN(tsToDate(n.createdAt));
                 return (
                   <div key={n.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-                    <IconBubble icon="megaphone" tint="violet" size={44} />
+                    <IconBubble icon="megaphone" tint="violet" size={36} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -516,7 +531,7 @@ export default function TenancyDetail() {
             <div className="divide-y divide-line stagger">
               {tickets.map((t) => (
                 <div key={t.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-                  <IconBubble icon="wrench" tint="sky" size={44} />
+                  <IconBubble icon="wrench" tint="sky" size={36} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-[14.5px] font-bold capitalize text-ink">{t.category}</span>

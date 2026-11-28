@@ -54,10 +54,10 @@ export function RaiseIssue({ portalAuth }: { portalAuth: { token: string; pin: s
   };
 
   return (
-    <section className="app-card p-4 sm:p-5">
+    <section className="app-card p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <IconTile icon="wrench" tint="sky" size={48} />
+          <IconTile icon="wrench" tint="sky" size={40} />
           <span className="text-[15.5px] font-bold leading-snug text-ink">Report a Problem</span>
         </div>
         {!open && (

@@ -67,7 +67,7 @@ export function DocumentUploader({
           : 'border-2 border-dashed border-brand-200 bg-brand-50/60'
       }`}
     >
-      <IconBubble icon={preset.icon} tint={preset.tint} size={44} />
+      <IconBubble icon={preset.icon} tint={preset.tint} size={38} />
       <div className="min-w-[9rem] flex-1">
         <span className="block text-[13.5px] font-bold leading-tight text-ink">{preset.label}</span>
         {done ? (

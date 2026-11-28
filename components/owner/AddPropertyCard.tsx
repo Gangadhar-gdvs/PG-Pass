@@ -50,10 +50,10 @@ export function AddPropertyCard() {
   };
 
   return (
-    <section className="app-card p-4 sm:p-5">
+    <section className="app-card p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <IconTile icon="building" tint="violet" size={48} />
+          <IconTile icon="building" tint="violet" size={40} />
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-[17px] font-bold tracking-[-0.015em] text-ink">
               Properties
