@@ -669,6 +669,23 @@ edges (no outside margin) with curved BOTTOM corners — exactly inverse to the 
   Owner / Staff login" link → `/login`. (Owner login already had the reverse "Resident login" link.)
 - Gate: tsc 0 · lint 0 · 201 tests · build ✓.
 
+## PWA auto-update ("Update available" prompt + background sync) (28 Nov 2026)
+- 🟢 **"Update available" prompt.** SW no longer `skipWaiting()`s on install → a new deploy's SW sits
+  "waiting"; the client detects it (`updatefound` → `installed` with an existing controller) and shows a
+  persistent toast with an **Update** button. Tapping it posts `SKIP_WAITING`; on `controllerchange` the
+  page reloads ONCE onto the new version. Bump `VERSION` in `public/sw.js` per deploy to flag an update.
+- 🟢 **Foreground auto-checks.** Registration calls `reg.update()` hourly so a long-open session catches a
+  new deploy without reopening. First-install does NOT reload (guarded by `hadController`) — only a real
+  update swap reloads, so no pointless first-visit flash.
+- 🟢 **Android Periodic Background Sync (best-effort).** SW handles a `periodicsync` ('pgpass-update') event
+  — warms the shell + pings open clients to re-check — and the client registers it (daily) ONLY when the
+  `periodic-background-sync` permission is granted (installed Android PWA). Silently no-ops on iOS / every
+  unsupported browser; the foreground path stays the reliable one.
+- ⚪ **App NAME + ICON on an already-installed PWA genuinely cannot auto-update** — the OS owns the home-
+  screen shortcut after install (true on iOS; unreliable on Android). NEW installs + reinstalls always get
+  the latest. A rebrand would need existing users to reinstall (could add a one-time "re-add for the new
+  icon" nudge if ever needed). Gate: tsc 0 · lint 0 · 201 tests · build ✓.
+
 ## Follow-ups (explicitly deferred, not forgotten)
 - 🟢 **#6 avatar image upload — BUILT.** Private storage (never a public URL): client compresses to
   ≤512px WebP (EXIF stripped) → presigned PUT into `pending/{ownerId}/avatar/` → `POST /api/owners/avatar`

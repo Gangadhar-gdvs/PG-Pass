@@ -11,7 +11,11 @@
  *  - Navigations use network-first with an offline fallback page, so you always
  *    get live content when online and a friendly screen when offline.
  */
-const VERSION = 'pgpass-v1';
+// Bump VERSION on each deploy you want to treat as an "update" (the install/
+// activate lifecycle + the client's updatefound event drive the in-app
+// "Update available" prompt). The cache name is derived from it so old caches
+// are cleaned on activate.
+const VERSION = 'pgpass-v2';
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = '/offline.html';
 
@@ -19,12 +23,14 @@ self.addEventListener('install', (event) => {
   // Pre-cache the offline page, but NEVER let its failure abort the whole SW
   // install (addAll is all-or-nothing and would reject on a transient fetch
   // error, leaving the app with no service worker at all). Best-effort instead.
-  event.waitUntil(
-    caches
-      .open(STATIC_CACHE)
-      .then((cache) => cache.add(OFFLINE_URL).catch(() => {}))
-      .then(() => self.skipWaiting())
-  );
+  //
+  // NOTE: we DON'T call skipWaiting() here. On an UPDATE the new SW stays in
+  // "waiting" so the page can show an "Update available" prompt; it only
+  // activates when the user taps Update (which posts SKIP_WAITING below). On the
+  // VERY FIRST install there's no previous SW to wait behind, so it activates
+  // immediately and the page simply becomes controlled (the client does NOT
+  // reload on first control — only on a real update swap).
+  event.waitUntil(caches.open(STATIC_CACHE).then((cache) => cache.add(OFFLINE_URL).catch(() => {})));
 });
 
 self.addEventListener('activate', (event) => {
@@ -34,6 +40,37 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+// Periodic Background Sync (Android + installed PWA only, best-effort). The
+// browser wakes the SW on its own schedule — we re-fetch the app shell so the
+// cache + a freshness check are warm, and ping any open client to re-check for a
+// new SW version. On iOS / unsupported browsers this event simply never fires;
+// the foreground hourly check + network-first HTML remain the reliable path.
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'pgpass-update') {
+    event.waitUntil(
+      (async () => {
+        // Warm the offline page (cheap) and nudge any open tab to check for an update.
+        try {
+          const cache = await caches.open(STATIC_CACHE);
+          await cache.add(OFFLINE_URL).catch(() => {});
+        } catch {
+          /* ignore */
+        }
+        const clients = await self.clients.matchAll({ includeUncontrolled: true });
+        for (const client of clients) client.postMessage({ type: 'CHECK_FOR_UPDATE' });
+      })()
+    );
+  }
+});
+
+// The page posts {type:'SKIP_WAITING'} when the user taps "Update" — activate
+// the waiting SW immediately, then the page reloads to pick up the new version.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 function isNeverCache(url) {
