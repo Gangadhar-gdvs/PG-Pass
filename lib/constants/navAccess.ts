@@ -12,6 +12,7 @@ import { STAFF_PERMISSIONS, type StaffPermission } from './permissions';
 export const STAFF_PAGE_ACCESS: Record<string, 'owner' | StaffPermission[]> = {
   '/dashboard': [],
   '/profile': [],
+  '/notifications': [],
   '/tasks': [],
   '/visitors': [],
   '/notices': [],

@@ -4,6 +4,12 @@ import { AppError } from '../api/withErrorHandler';
 import { Notice, NoticeAudience } from '@/types';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
 import { recordEvent } from './systemLogs.service';
+import { tenantsService } from './tenants.service';
+import { staffService } from './staff.service';
+import { residentsService } from './residents.service';
+import { userNotificationsService } from './userNotifications.service';
+import { residentEmailService } from './residentEmail.service';
+import { pushService } from './push.service';
 import { Timestamp } from 'firebase-admin/firestore';
 
 const AUDIENCES: NoticeAudience[] = ['all', 'residents', 'staff'];
@@ -63,7 +69,91 @@ export class NoticesService {
       ownerId: params.ownerId,
       targetId: ref.id,
     });
+    await this.fanOutNotifications(notice);
     return notice;
+  }
+
+  /**
+   * Best-effort delivery of a published notice to recipients' in-app notification
+   * centers + phone push. Residents (room-scoped when the notice targets a room)
+   * and/or staff based on audience. Never throws — a delivery failure must not
+   * fail notice creation.
+   */
+  private async fanOutNotifications(notice: Notice): Promise<void> {
+    try {
+      const targets: Array<{ uid: string; role: 'resident' | 'staff' }> = [];
+
+      if (notice.audience === 'all' || notice.audience === 'residents') {
+        const tenants = await tenantsService.listAllActiveTenants(notice.ownerId);
+        const scoped = notice.roomNumber
+          ? tenants.filter((t) => t.roomNumber === notice.roomNumber)
+          : tenants;
+
+        // Email every scoped resident (reaches non-app residents too). Best-effort,
+        // capped, run in parallel. Independent of whether they have an account.
+        const pgName = await this.ownerPgName(notice.ownerId);
+        await Promise.allSettled(
+          scoped.slice(0, 500).map((t) =>
+            residentEmailService.notice({
+              ownerId: notice.ownerId,
+              tenantEmail: t.email,
+              tenantPhone: t.phone,
+              pgName,
+              title: notice.title,
+              body: notice.body,
+            })
+          )
+        );
+
+        const uids = await Promise.all(
+          scoped.map((t) => (t.phone ? residentsService.uidForPhone(t.phone) : Promise.resolve(null)))
+        );
+        for (const uid of uids) if (uid) targets.push({ uid, role: 'resident' });
+      }
+
+      if (notice.audience === 'all' || notice.audience === 'staff') {
+        const staff = await staffService.listStaff(notice.ownerId);
+        for (const s of staff) if (s.uid) targets.push({ uid: s.uid, role: 'staff' });
+      }
+
+      // De-dupe (a person could match twice) and cap the fan-out.
+      const seen = new Set<string>();
+      const unique = targets.filter((t) => (seen.has(t.uid) ? false : (seen.add(t.uid), true))).slice(0, 500);
+
+      const url = '/resident/notifications';
+      await Promise.allSettled(
+        unique.map(async (t) => {
+          await userNotificationsService.createForUser(t.uid, t.role, {
+            type: 'notice',
+            title: notice.title,
+            body: notice.body,
+            url: t.role === 'staff' ? '/notices' : url,
+            ownerId: notice.ownerId,
+            metadata: { noticeId: notice.id },
+          });
+          await pushService
+            .sendToUser(t.uid, {
+              title: notice.title,
+              body: notice.body,
+              url: t.role === 'staff' ? '/notices' : url,
+              tag: `notice-${notice.id}`,
+            })
+            .catch(() => {});
+        })
+      );
+    } catch {
+      /* best-effort — never block notice creation */
+    }
+  }
+
+  /** Owner's PG display name (for email subject/body). Falls back gracefully. */
+  private async ownerPgName(ownerId: string): Promise<string> {
+    try {
+      const snap = await adminDb.collection('owners').doc(ownerId).get();
+      return (snap.data()?.pgName as string)?.trim() || 'Your PG';
+    } catch {
+      return 'Your PG';
+    }
   }
 
   /** Owner's own notices (active + optionally expired), newest first. */

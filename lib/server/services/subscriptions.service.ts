@@ -5,6 +5,8 @@ import { AppError } from '../api/withErrorHandler';
 import { SUBSCRIPTION_REQUEST_STATUS, PLAN_TIER, PlanTier } from '@/lib/constants/status';
 import { PLAN_LIMITS } from '@/lib/constants/limits';
 import { emailService, subscriptionApprovedEmail } from './email.service';
+import { userNotificationsService } from './userNotifications.service';
+import { pushService } from './push.service';
 import { Timestamp } from 'firebase-admin/firestore';
 
 export interface SubmitUpgradeParams {
@@ -57,6 +59,7 @@ export class SubscriptionsService {
     const now = Timestamp.now();
     let ownerEmail: string | undefined;
     let approvedPlan: string | undefined;
+    let approvedOwnerId: string | undefined;
 
     await adminDb.runTransaction(async (transaction) => {
       const reqDoc = await transaction.get(reqRef);
@@ -74,6 +77,7 @@ export class SubscriptionsService {
 
       const targetPlan = reqData.requestedPlan;
       approvedPlan = targetPlan;
+      approvedOwnerId = reqData.ownerId;
       const limits = PLAN_LIMITS[targetPlan] || PLAN_LIMITS.free;
 
       // Calculate expiration: 30 days for monthly, 365 days for yearly
@@ -124,6 +128,23 @@ export class SubscriptionsService {
         createdAt: now,
       });
     });
+
+    // Best-effort in-app notification + phone push to the owner (dual-write
+    // alongside the legacy owner_notifications entry written in the transaction).
+    if (approvedOwnerId && approvedPlan) {
+      const title = 'Plan upgrade approved';
+      const body = `Your ${approvedPlan} plan upgrade has been approved. New limits are active.`;
+      await userNotificationsService.createForUser(approvedOwnerId, 'owner', {
+        type: 'subscription',
+        title,
+        body,
+        url: '/billing',
+        ownerId: approvedOwnerId,
+      });
+      await pushService
+        .sendToUser(approvedOwnerId, { title, body, url: '/billing' })
+        .catch(() => {});
+    }
 
     // Best-effort owner email (no-op unless email provider is configured and the
     // owner has an email on file). Never blocks the approval.

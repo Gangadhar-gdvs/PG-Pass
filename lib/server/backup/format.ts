@@ -72,6 +72,7 @@ export const BACKUP_COLLECTIONS = [
   'support_threads',
   'owner_notifications',
   'admin_notifications',
+  'notifications', // in-app notification center (per-recipient history)
   'support_flags',
   'audit_logs',
   'metrics',
@@ -86,6 +87,7 @@ export const EXCLUDED_FROM_BACKUP: Readonly<Record<string, string>> = {
   idempotency_keys: 'ephemeral request de-dup keys',
   portal_lockouts: 'ephemeral PIN lockouts — restoring stale ones would only lock residents out',
   system_logs: 'high-volume diagnostics; not needed to restore service',
+  push_tokens: 'device-specific FCM tokens; self-heal on next app open and dead ones are pruned',
 };
 
 export interface CollectionSpec {

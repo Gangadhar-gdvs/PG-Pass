@@ -206,24 +206,15 @@ export function PageHeader({
   actions?: React.ReactNode;
   className?: string;
 }) {
-  // Each page owns its header: a compact frosted bar that stays pinned (below
-  // the notch) while the page scrolls. On phones the page actions sit just
-  // under it and scroll away, keeping the pinned bar slim; from `sm` up they
-  // live inside the bar.
-  //
-  // The header MIRRORS the bottom nav bar across the WHOLE range where that bar
-  // exists (everything below `md` — the bottom bar is `md:hidden`): full-bleed to
-  // the screen edges with curved BOTTOM corners only (`rounded-b-[26px]`), solid
-  // white, bottom border + downward shadow — the exact inverse of the bottom bar's
-  // `rounded-t-[26px]` top border + upward shadow. The top edge runs flush to the
-  // screen top (safe-area padded inside). Negative margins cancel <main>'s padding
-  // so there's NO outside gap at any width: `-mx-4` below `sm` (px-4), `-mx-6`
-  // from `sm` (px-6). Only at `md+` — where the sidebar layout replaces the bottom
-  // bar — does it revert to the inset, floating rounded pill.
+  // Plain in-content page heading (icon + title + optional subtitle/actions).
+  // The sticky app bar is now owned by the shared GlobalHeader (mounted once per
+  // shell); this is just the page's title row and scrolls with the content. It
+  // keeps the `actions` slot (desktop inline, mobile below) and `back` link so no
+  // page loses functionality — only the frosted-bar chrome and stickiness are gone.
   return (
     <>
       <header
-        className={`sticky z-30 -mx-4 sm:-mx-6 -mt-[max(0.5rem,env(safe-area-inset-top))] flex items-center gap-3 sm:gap-3.5 rounded-b-[26px] border-b border-[#EEE8FD] bg-white px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.625rem)] pb-3 shadow-[0_10px_30px_-14px_rgba(70,40,160,0.30)] top-0 md:mx-0 md:mt-0 md:rounded-[22px] md:border md:border-white/90 md:glass-bar md:px-4 md:py-3 md:pt-3 md:top-[calc(env(safe-area-inset-top)+0.5rem)] md:shadow-[0_12px_28px_-16px_rgba(70,40,160,0.45)] ${className}`}
+        className={`flex items-center gap-3 sm:gap-3.5 mb-1 ${className}`}
       >
         {back && (
           <Link

@@ -61,6 +61,7 @@ import {
   type QuickAction,
 } from '@/components/ui/dashboard-kit';
 import { Logo } from '@/components/brand/Logo';
+import { useScrolled } from '@/hooks/useScrolled';
 import { AuthLoader } from '@/components/brand/AuthShell';
 import { Illustration } from '@/components/brand/Illustration';
 import { IconBubble, IconTile, GlyphTile } from '@/components/brand/Icon3D';
@@ -312,6 +313,10 @@ export default function SuperAdminPortalPage() {
   // Account sheet (avatar menu) — UI only.
   const [profileOpen, setProfileOpen] = useState(false);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
+
+  // Header goes transparent at the top of the page, solid on scroll (matches the
+  // owner/resident global header). Called unconditionally before any early return.
+  const headerScrolled = useScrolled(8);
 
   const loadLogs = async (level = logFilter) => {
     setLoadingLogs(true);
@@ -848,9 +853,14 @@ export default function SuperAdminPortalPage() {
     <div className="theme-admin min-h-screen text-ink">
       <IdleLogout role="admin" redirectTo="/admin" />
 
-      {/* Sticky glass top bar: logo · bell · avatar (+ pill tabs on md+) */}
+      {/* Sticky top bar: logo · bell · avatar (+ pill tabs on md+). Transparent
+          at the top of the page, solid frosted background on scroll. */}
       <header
-        className="sticky top-0 z-30 rounded-b-[26px] border-b border-[#EEE8FD] bg-white shadow-[0_10px_30px_-14px_rgba(70,40,160,0.30)] md:rounded-none"
+        className={`sticky top-0 z-30 transition-colors duration-200 ${
+          headerScrolled
+            ? 'border-b border-[#EEE8FD] bg-white/90 backdrop-blur shadow-[0_10px_30px_-14px_rgba(70,40,160,0.30)]'
+            : 'border-b border-transparent bg-transparent'
+        }`}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
@@ -876,7 +886,7 @@ export default function SuperAdminPortalPage() {
                 {bellCount > 0 && (
                   <span
                     aria-hidden="true"
-                    className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1 text-[10.5px] font-bold text-white ring-2 ring-white font-mono-numbers"
+                    className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[image:var(--grad-brand)] px-1 text-[10.5px] font-bold text-white ring-2 ring-white font-mono-numbers"
                   >
                     {bellCount}
                   </span>

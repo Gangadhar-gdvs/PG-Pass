@@ -187,8 +187,22 @@ export class ResidentsService {
     if (clean.length !== 10) return null;
     const snap = await adminDb.collection('residents').where('phone', '==', clean).limit(1).get();
     if (snap.empty) return null;
-    const email = (snap.docs[0].data().email as string | undefined)?.trim();
+    const email = (snap.docs[0].data().email as string | undefined)?.trim().toLowerCase();
     return email || null;
+  }
+
+  /**
+   * Resolve the Firebase Auth uid of the resident registered with this phone, or
+   * null if no resident has signed up with it yet (owners can create tenant
+   * records for people who haven't registered as residents). The `residents` doc
+   * id IS the auth uid. Used to target push notifications at a tenant's device.
+   */
+  async uidForPhone(phone: string): Promise<string | null> {
+    const clean = cleanPhone(phone);
+    if (clean.length !== 10) return null;
+    const snap = await adminDb.collection('residents').where('phone', '==', clean).limit(1).get();
+    if (snap.empty) return null;
+    return snap.docs[0].id;
   }
 }
 

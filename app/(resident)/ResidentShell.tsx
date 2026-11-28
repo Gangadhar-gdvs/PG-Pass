@@ -2,26 +2,25 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useSessionExpiryRedirect } from '@/hooks/useSessionExpiryRedirect';
 import { BottomTabBar } from '@/components/ui/bottom-tab-bar';
 import { IdleLogout } from '@/components/auth/IdleLogout';
 import { Avatar } from '@/components/ui/avatar';
 import { Drawer } from '@/components/ui/drawer';
-import { Logo } from '@/components/brand/Logo';
 import { Icon3D } from '@/components/brand/Icon3D';
-import { Home, Search, LogOut, ChevronDown, Compass } from 'lucide-react';
+import { GlobalHeader } from '@/components/layout/GlobalHeader';
+import { useNotifications } from '@/hooks/useNotifications';
+import { Home, Search, LogOut, Compass } from 'lucide-react';
 
 export function ResidentShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
   // A 401 from any API call (expired/revoked session) reloads → server layout
   // redirects to /resident/login instead of the resident being stuck.
   useSessionExpiryRedirect();
-  // Only Home gets the app bar; other pages show their own sticky PageHeader.
-  const isHome = pathname === '/resident/home';
+  const { unreadCount } = useNotifications();
   const [profileOpen, setProfileOpen] = useState(false);
 
   const signOut = () => {
@@ -35,46 +34,20 @@ export function ResidentShell({ children }: { children: React.ReactNode }) {
     <div className="theme-resident min-h-screen flex flex-col">
       <IdleLogout role="resident" redirectTo="/resident/login" />
 
-      {/* Top bar — logo left, profile right (reference layout). Home only. */}
-      {isHome && (
-      <header
-        className="sticky top-0 z-30 rounded-b-[26px] border-b border-[#EEE8FD] bg-white shadow-[0_10px_30px_-14px_rgba(70,40,160,0.30)]"
-        style={{ paddingTop: 'max(0.625rem, env(safe-area-inset-top))', paddingBottom: '0.625rem' }}
-      >
-        <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4">
-          <Link href="/resident/home" className="press" aria-label="PGPass home">
-            <Logo size={36} />
-          </Link>
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/resident/discover"
-              className="hidden sm:inline-flex h-11 items-center gap-1.5 rounded-full bg-white/90 border border-white px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] hover:text-brand-700 press"
-            >
-              <Compass className="h-4 w-4 text-brand" /> Discover PGs
-            </Link>
-            <button
-              type="button"
-              onClick={() => setProfileOpen(true)}
-              className="flex items-center gap-1 rounded-full press"
-              aria-label="Open profile menu"
-            >
-              <Avatar name={name} size="md" />
-              <ChevronDown className="h-4 w-4 text-ink-2" />
-            </button>
-          </div>
-        </div>
-      </header>
-      )}
+      {/* Shared global app bar on every page — logo · bell · profile, transparent
+          at the top and solid-on-scroll. The bell opens the resident
+          notifications page; the avatar opens the existing profile drawer. */}
+      <GlobalHeader
+        logoHref="/resident/home"
+        avatarName={name}
+        unreadCount={unreadCount}
+        onBell={() => router.push('/resident/notifications')}
+        onProfile={() => setProfileOpen(true)}
+        maxWidth="max-w-2xl"
+      />
 
       {/* overflow-x-CLIP keeps sticky page headers working (hidden would not). */}
-      <main
-        /* px-4 → sm:px-6 matches the owner shell's padding scale so the shared
-           PageHeader's full-bleed negative margins (`-mx-4 sm:-mx-6`) cancel the
-           gutter exactly in BOTH areas — no over/under-pull at any width. */
-        className={`flex-1 overflow-x-clip px-4 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))] max-w-2xl mx-auto w-full ${
-          isHome ? 'pt-2' : 'pt-[max(0.5rem,env(safe-area-inset-top))]'
-        }`}
-      >
+      <main className="flex-1 overflow-x-clip px-4 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 max-w-2xl mx-auto w-full">
         <div className="animate-fade-up">{children}</div>
       </main>
 

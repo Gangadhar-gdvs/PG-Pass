@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import { listenForegroundMessages, pushPermission } from '@/lib/client/push';
 
 /**
  * Best-effort Periodic Background Sync registration (Android + installed PWA
@@ -124,6 +125,19 @@ export function ServiceWorkerRegistrar() {
       navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       window.removeEventListener('load', onLoad);
     };
+  }, []);
+
+  // If the user has already granted push on this device, surface FOREGROUND FCM
+  // messages as in-app toasts (the OS suppresses system notifications while the
+  // page is focused). Guarded on 'granted' so we never initialise messaging for
+  // anonymous visitors — only users who previously opted in. No-ops if unsupported.
+  useEffect(() => {
+    if (pushPermission() !== 'granted') return;
+    let dispose: (() => void) | undefined;
+    listenForegroundMessages().then((unsub) => {
+      dispose = unsub;
+    });
+    return () => dispose?.();
   }, []);
 
   // Show the update toast when a new version is waiting.

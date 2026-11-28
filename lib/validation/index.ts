@@ -59,6 +59,7 @@ export const createTenantSchema = z.object({
   bedId: z.string().min(1, 'Please select a bed'),
   name: z.string().min(2, 'Name must be at least 2 characters'),
   phone: z.string().regex(/^[6-9]\d{9}$/, 'Must be a valid 10-digit Indian mobile number'),
+  email: z.string().email('Enter a valid email').max(120).optional().or(z.literal('')),
   idProofType: z.string().default('aadhaar'),
   emergencyContactName: z.string().max(60).optional(),
   emergencyContactPhone: z.string().regex(/^[6-9]\d{9}$/, 'Must be a valid 10-digit mobile number').optional().or(z.literal('')),
@@ -72,6 +73,7 @@ export const createTenantSchema = z.object({
 export const updateTenantSchema = z.object({
   name: z.string().min(2).optional(),
   phone: z.string().regex(/^[6-9]\d{9}$/).optional(),
+  email: z.string().email().max(120).optional().or(z.literal('')),
   idProofType: z.string().optional(),
   securityDepositPaise: z.number().int().min(0).optional(),
 });

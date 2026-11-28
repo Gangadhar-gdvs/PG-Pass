@@ -32,12 +32,13 @@ export default function OwnerSupportPage() {
 
   return (
     // Fixed height + inner min-h-0 means ONLY the chat message list scrolls —
-    // the page itself never scrolls. Height subtracts the sticky top bar
-    // (3.5rem), the floating bottom tab bar (~6rem), and the device's bottom
-    // safe-area inset so the chat input never hides under a home indicator on
-    // notched phones. Mobile cancels the shell's vertical padding (-my-4) so the
-    // chat card gets every pixel between the bars; desktop is a centred column.
-    <div className="-my-4 md:mx-auto md:my-0 md:max-w-2xl flex flex-col gap-3 md:gap-4 py-3 md:py-0 h-[calc(100dvh-3.5rem-6rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)]">
+    // the page itself never scrolls. The global app header (logo·bell·profile)
+    // sits ABOVE <main> and reserves its own height + top safe-area, so we
+    // subtract: the header (~3.25rem) + top inset, the floating bottom tab bar
+    // (~6rem) + bottom inset. Mobile cancels the shell's top padding (-mt-3, which
+    // matches <main>'s pt-3) so the chat card gets every available pixel; desktop
+    // is a centred column.
+    <div className="-mt-3 md:mx-auto md:mt-0 md:max-w-2xl flex flex-col gap-3 md:gap-4 py-3 md:py-0 h-[calc(100dvh-3.25rem-env(safe-area-inset-top)-6rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)]">
       <PageHeader
         icon="bell-purple"
         tint="violet"

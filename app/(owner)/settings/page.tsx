@@ -10,6 +10,7 @@ import { AddPropertyCard } from '@/components/owner/AddPropertyCard';
 import { OwnerOnlyGuard } from '@/components/owner/OwnerOnlyGuard';
 import { PgPhotoGallery } from '@/components/owner/PgPhotoGallery';
 import { GmailConnectCard } from '@/components/owner/GmailConnectCard';
+import { NotificationToggle } from '@/components/pwa/NotificationToggle';
 import { SupportLink } from '@/components/ui/support-link';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
@@ -341,6 +342,10 @@ function SettingsPageInner() {
           </Button>
         </div>
       </form>
+
+      <SectionCard title="Notifications" icon="bell">
+        <NotificationToggle />
+      </SectionCard>
 
       {/* Anchor target for `/settings#gmail` deep-links (e.g. the "Connect"
           action on a rent-reminder email prompt). scroll-mt clears the sticky header. */}

@@ -143,12 +143,22 @@ async function getAccessToken(ownerId: string): Promise<string> {
   return data.access_token;
 }
 
+/**
+ * Strip CR/LF (and other control chars) from a value destined for an email
+ * HEADER. Without this, an owner-controlled value with a newline (e.g. a notice
+ * title) could inject arbitrary headers (Bcc, a spoofed From, or split the body)
+ * into every recipient's email — classic header/CRLF injection.
+ */
+function sanitizeHeader(value: string): string {
+  return value.replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 500);
+}
+
 function buildRawMessage(to: string, from: string, subject: string, html: string): string {
   // RFC 2822 message, base64url-encoded for the Gmail API.
   const headers = [
-    `To: ${to}`,
-    from ? `From: ${from}` : '',
-    `Subject: ${subject}`,
+    `To: ${sanitizeHeader(to)}`,
+    from ? `From: ${sanitizeHeader(from)}` : '',
+    `Subject: ${sanitizeHeader(subject)}`,
     'MIME-Version: 1.0',
     'Content-Type: text/html; charset="UTF-8"',
   ]

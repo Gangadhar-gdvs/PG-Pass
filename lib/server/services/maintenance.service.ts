@@ -3,6 +3,10 @@ import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { MaintenanceTicket, MaintenanceCategory, MaintenanceStatus, Tenant } from '@/types';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
+import { residentsService } from './residents.service';
+import { userNotificationsService } from './userNotifications.service';
+import { residentEmailService } from './residentEmail.service';
+import { pushService } from './push.service';
 import { Timestamp, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 const VALID_CATEGORIES: MaintenanceCategory[] = [
@@ -112,7 +116,60 @@ export class MaintenanceService {
     }
 
     await ref.update(update);
+
+    // Notify only on the TRANSITION into resolved (not when re-saving an
+    // already-resolved ticket) — prevents duplicate emails/notifications.
+    if (status === 'resolved' && data.status !== 'resolved') {
+      await this.notifyResolved({ ...data, ...update, id: ticketId });
+    }
+
     return { ...data, ...update, id: ticketId };
+  }
+
+  /**
+   * Best-effort notification to the ticket's resident that it was resolved.
+   * No-ops if the tenant has no registered resident account. Never throws.
+   */
+  private async notifyResolved(ticket: MaintenanceTicket): Promise<void> {
+    try {
+      if (!ticket.tenantId) return;
+      const tenantSnap = await adminDb.collection('tenants').doc(ticket.tenantId).get();
+      const tenant = tenantSnap.data() as
+        | { phone?: string; email?: string; name?: string }
+        | undefined;
+      const phone = tenant?.phone;
+
+      // Email reaches non-app residents too (not gated on a registered account).
+      await residentEmailService.maintenanceResolved({
+        ownerId: ticket.ownerId,
+        tenantEmail: tenant?.email,
+        tenantPhone: phone,
+        tenantName: tenant?.name || 'Resident',
+        category: ticket.category,
+        resolutionNote: ticket.resolutionNote,
+      });
+
+      if (!phone) return;
+      const uid = await residentsService.uidForPhone(phone);
+      if (!uid) return;
+      const title = 'Maintenance resolved';
+      const body = `Your ${ticket.category} request has been resolved${
+        ticket.resolutionNote ? `: ${ticket.resolutionNote}` : '.'
+      }`;
+      await userNotificationsService.createForUser(uid, 'resident', {
+        type: 'maintenance',
+        title,
+        body,
+        url: '/resident/notifications',
+        ownerId: ticket.ownerId,
+        metadata: { ticketId: ticket.id },
+      });
+      await pushService
+        .sendToUser(uid, { title, body, url: '/resident/notifications', tag: `maint-${ticket.id}` })
+        .catch(() => {});
+    } catch {
+      /* best-effort */
+    }
   }
 }
 

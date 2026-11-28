@@ -5,6 +5,11 @@ const publicEnvSchema = z.object({
   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: z.string().default(''),
   NEXT_PUBLIC_FIREBASE_PROJECT_ID: z.string().default(''),
   NEXT_PUBLIC_FIREBASE_APP_ID: z.string().default(''),
+  // Push notifications (FCM web push). SENDER_ID + VAPID key come from the
+  // Firebase console (Project settings → Cloud Messaging). Empty = push disabled
+  // (the opt-in UI hides itself), so the app runs fine without them configured.
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: z.string().default(''),
+  NEXT_PUBLIC_FIREBASE_VAPID_KEY: z.string().default(''),
   NEXT_PUBLIC_APP_URL: z.string().default('http://localhost:3000'),
   NEXT_PUBLIC_USE_EMULATORS: z
     .string()
@@ -72,6 +77,8 @@ export const publicEnv = publicEnvSchema.parse({
   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
   NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
   NEXT_PUBLIC_FIREBASE_APP_ID: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  NEXT_PUBLIC_FIREBASE_VAPID_KEY: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY,
   NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   NEXT_PUBLIC_USE_EMULATORS: process.env.NEXT_PUBLIC_USE_EMULATORS,
   NEXT_PUBLIC_SAAS_UPI_ID: process.env.NEXT_PUBLIC_SAAS_UPI_ID,

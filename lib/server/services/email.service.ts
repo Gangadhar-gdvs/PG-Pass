@@ -1,6 +1,7 @@
 import 'server-only';
 import { env } from '@/lib/env';
 import { logger } from '../monitoring/logger';
+import { brandedEmail } from '../email/brandedEmail';
 
 export interface SendEmailParams {
   to: string;
@@ -55,14 +56,10 @@ export class EmailService {
 
 export const emailService = new EmailService();
 
-// ---- Small HTML templates (inline-styled for mail-client compatibility) ----
+// ---- HTML templates — all rendered through the ONE branded shell ----
 
 function wrap(title: string, body: string): string {
-  return `<div style="font-family:system-ui,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#09090B">
-    <h2 style="margin:0 0 12px;font-size:18px">${title}</h2>
-    ${body}
-    <p style="margin-top:24px;font-size:12px;color:#94A3B8">Sent by PGPass</p>
-  </div>`;
+  return brandedEmail({ heading: title, bodyHtml: body });
 }
 
 export function rentReceiptEmail(params: {

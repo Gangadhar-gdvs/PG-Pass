@@ -9,6 +9,8 @@ import {
   PORTAL_TOKEN_TTL_DAYS,
 } from '@/lib/constants/limits';
 import { generatePortalToken, hashToken } from '../security/tokens';
+import { userNotificationsService } from './userNotifications.service';
+import { residentEmailService } from './residentEmail.service';
 import { rentDueDate, tsToMillis, getCurrentPeriod, normalizePhone } from '@/lib/utils';
 import { env } from '@/lib/env';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -18,6 +20,7 @@ export interface CreateTenantInput {
   propertyId?: string; // defaults to ownerId (primary property)
   name: string;
   phone: string;
+  email?: string;
   idProofType: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
@@ -57,6 +60,35 @@ export class TenantsService {
     }
 
     return tenants;
+  }
+
+  /**
+   * ALL active (non-deleted) tenants for an owner, paginated past the per-page
+   * MAX_LIST_LIMIT cap. For SERVER-SIDE fan-outs (notice broadcast, compose
+   * ownership check) where truncating at 100 would silently drop residents in
+   * large PGs. Hard-capped at `max` as a safety bound.
+   */
+  async listAllActiveTenants(ownerId: string, max = 2000): Promise<Tenant[]> {
+    const out: Tenant[] = [];
+    let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    // Page in chunks of MAX_LIST_LIMIT until exhausted or the safety cap is hit.
+    for (;;) {
+      let q = adminDb
+        .collection('tenants')
+        .where('ownerId', '==', ownerId)
+        .orderBy('createdAt', 'desc')
+        .limit(MAX_LIST_LIMIT);
+      if (cursor) q = q.startAfter(cursor);
+      const snap = await q.get();
+      if (snap.empty) break;
+      for (const d of snap.docs) {
+        const t = { ...d.data(), id: d.id } as Tenant;
+        if (!t.deletedAt) out.push(t);
+      }
+      if (out.length >= max || snap.size < MAX_LIST_LIMIT) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return out.slice(0, max);
   }
 
   async getTenant(tenantId: string, ownerId: string): Promise<Tenant> {
@@ -150,6 +182,7 @@ export class TenantsService {
         name: input.name.trim(),
         phone: phoneCleaned,
         phoneLast4,
+        email: input.email?.trim().toLowerCase() || undefined,
         idProofType: input.idProofType,
         emergencyContactName: input.emergencyContactName?.trim() || undefined,
         emergencyContactPhone: input.emergencyContactPhone?.replace(/\D/g, '') || undefined,
@@ -237,6 +270,16 @@ export class TenantsService {
     // Canonical share path is /t/<token> (matches the owner UI copy button and
     // the /t/[token] route); /portal/[token] renders the same view as a legacy alias.
     const portalUrl = `${appUrl}/t/${rawPortalToken}`;
+
+    // Best-effort welcome email — reaches residents who never install the app.
+    await residentEmailService.welcome({
+      ownerId,
+      tenantEmail: createdTenant!.email,
+      tenantPhone: createdTenant!.phone,
+      tenantName: createdTenant!.name,
+      bedLabel: createdTenant!.bedLabel,
+      roomNumber: createdTenant!.roomNumber,
+    });
 
     return {
       tenant: createdTenant!,
@@ -441,16 +484,27 @@ export class TenantsService {
     //    tenant — the UI builds a WhatsApp message from this).
     const refundPaise = params.refundPaise || 0;
     const deductionsPaise = params.depositDeductionsPaise || 0;
+    const moveOutMessage = `Move-out settled for ${tenant.name} (Bed ${
+      tenant.bedLabel || ''
+    }). Refund ₹${Math.round(refundPaise / 100)}, deductions ₹${Math.round(deductionsPaise / 100)}.`;
     const notifRef = adminDb.collection('owner_notifications').doc();
     await notifRef.set({
       id: notifRef.id,
       ownerId,
       type: 'moveout',
-      message: `Move-out settled for ${tenant.name} (Bed ${tenant.bedLabel || ''}). Refund ₹${Math.round(
-        refundPaise / 100
-      )}, deductions ₹${Math.round(deductionsPaise / 100)}.`,
+      message: moveOutMessage,
       status: 'unread',
       createdAt: now,
+    });
+
+    // Dual-write to the in-app notification center (best-effort).
+    await userNotificationsService.createForUser(ownerId, 'owner', {
+      type: 'moveout',
+      title: 'Move-out settled',
+      body: moveOutMessage,
+      url: '/tenants',
+      ownerId,
+      metadata: { tenantId: tenant.id },
     });
 
     return {

@@ -7,6 +7,7 @@ const firebaseConfig = {
   apiKey: publicEnv.NEXT_PUBLIC_FIREBASE_API_KEY || 'demo-api-key',
   authDomain: publicEnv.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'pgpass-demo.firebaseapp.com',
   projectId: publicEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'pgpass-demo',
+  messagingSenderId: publicEnv.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || undefined,
   appId: publicEnv.NEXT_PUBLIC_FIREBASE_APP_ID || '1:1234567890:web:abcdef',
 };
 

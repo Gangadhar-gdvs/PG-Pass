@@ -62,6 +62,7 @@ export function AddTenantModal({
 }: AddTenantModalProps) {
   const [name, setName] = useState(prefillName || '');
   const [phone, setPhone] = useState(prefillPhone || '');
+  const [email, setEmail] = useState('');
 
   // Seed from a join-request when the modal opens.
   React.useEffect(() => {
@@ -124,6 +125,7 @@ export function AddTenantModal({
         bedId: bed.id,
         name: sanitizedName,
         phone: cleanPhone,
+        email: email.trim() || undefined,
         moveInDate,
         idProofType,
         emergencyContactName: emName.trim() || undefined,
@@ -192,6 +194,17 @@ export function AddTenantModal({
             value={phone}
             onChange={setPhone}
             error={phoneError}
+            disabled={loading}
+          />
+
+          <Input
+            label="Email (optional)"
+            type="email"
+            inputMode="email"
+            autoCapitalize="none"
+            placeholder="So they get updates even without the app"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             disabled={loading}
           />
         </FormSection>

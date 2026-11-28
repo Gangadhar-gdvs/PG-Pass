@@ -8,6 +8,10 @@ import { smsService } from './sms.service';
 import { emailService } from './email.service';
 import { recordEvent } from './systemLogs.service';
 import { residentsService } from './residents.service';
+import { pushService } from './push.service';
+import { userNotificationsService } from './userNotifications.service';
+import { residentEmailService } from './residentEmail.service';
+import { brandedEmail, escapeHtml } from '../email/brandedEmail';
 import { sendFromOwnerGmail } from './gmail.service';
 import { errorMessage, normalizePhone, formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { hashUtr } from '../security/tokens';
@@ -209,7 +213,7 @@ export class RentService {
     ownerId: string,
     recordId: string,
     confirmedBy: string,
-    params: { paymentReference?: string } = {}
+    params: { paymentReference?: string; skipNotify?: boolean } = {}
   ): Promise<RentRecord> {
     const recordRef = adminDb.collection('rent_records').doc(recordId);
     const ownerRef = adminDb.collection('owners').doc(ownerId);
@@ -277,7 +281,61 @@ export class RentService {
       amountPaise: updatedRecord!.amountDuePaise,
     });
 
+    // Bulk confirm fans out notifications itself (in parallel) to avoid a serial
+    // per-record email pile-up timing the request out.
+    if (!params.skipNotify) await this.notifyResidentPaid(updatedRecord!);
+
     return updatedRecord!;
+  }
+
+  /**
+   * Best-effort push to the resident's device(s) that their rent was marked paid.
+   * No-ops if the tenant has no registered resident account or push isn't set up.
+   * Never throws — a notification failure must not fail the payment flow.
+   */
+  private async notifyResidentPaid(record: RentRecord): Promise<void> {
+    try {
+      const tenantSnap = await adminDb.collection('tenants').doc(record.tenantId).get();
+      const tenant = tenantSnap.data() as { phone?: string; email?: string; name?: string } | undefined;
+      const phone = tenant?.phone;
+      const title = 'Rent payment confirmed';
+      const body = `Your rent for ${record.period} has been marked paid. Receipt REC-${String(
+        record.receiptNumber
+      ).padStart(5, '0')}.`;
+
+      // Email works even for residents who never installed the app (the reliable
+      // fallback channel) — not gated on a registered account.
+      await residentEmailService.rentConfirmed({
+        ownerId: record.ownerId,
+        tenantEmail: tenant?.email,
+        tenantPhone: phone,
+        tenantName: tenant?.name || record.tenantName || 'Resident',
+        period: record.period || '',
+        receiptNumber: record.receiptNumber,
+        amountRupees: Math.round((record.amountDuePaise ?? 0) / 100),
+      });
+
+      // Push + in-app notification only reach a registered resident account.
+      if (!phone) return;
+      const uid = await residentsService.uidForPhone(phone);
+      if (!uid) return;
+      await pushService.sendToUser(uid, {
+        title,
+        body,
+        url: '/resident/notifications',
+        tag: `rent-${record.id}`,
+      });
+      await userNotificationsService.createForUser(uid, 'resident', {
+        type: 'rent_paid',
+        title,
+        body,
+        url: '/resident/notifications',
+        ownerId: record.ownerId,
+        metadata: { rentId: record.id, period: record.period },
+      });
+    } catch {
+      /* best-effort — never block the payment flow */
+    }
   }
 
   /**
@@ -364,6 +422,11 @@ export class RentService {
       amountPaise: params.amountPaise,
     });
 
+    // Only notify when this partial payment tipped the record into fully paid.
+    if (updatedRecord!.status === RENT_STATUS.PAID) {
+      await this.notifyResidentPaid(updatedRecord!);
+    }
+
     return updatedRecord!;
   }
 
@@ -381,17 +444,26 @@ export class RentService {
     const unique = Array.from(new Set(recordIds)).slice(0, 100);
     const confirmed: string[] = [];
     const failed: Array<{ id: string; reason: string }> = [];
+    const toNotify: RentRecord[] = [];
 
+    // Confirmations stay SEQUENTIAL (the per-owner receipt sequence must be
+    // monotonic). Notifications are deferred (skipNotify) and fanned out in
+    // parallel afterwards so a large batch doesn't serialize on email sends.
     for (const id of unique) {
       try {
-        await this.confirmRent(ownerId, id, confirmedBy, {
+        const rec = await this.confirmRent(ownerId, id, confirmedBy, {
           paymentReference: 'Bulk confirmation',
+          skipNotify: true,
         });
         confirmed.push(id);
+        toNotify.push(rec);
       } catch (err: unknown) {
         failed.push({ id, reason: errorMessage(err, 'Failed') });
       }
     }
+
+    // Best-effort, parallel (each notify is independently swallowed).
+    await Promise.allSettled(toNotify.map((rec) => this.notifyResidentPaid(rec)));
 
     return { confirmed, failed };
   }
@@ -615,14 +687,22 @@ export class RentService {
     upiId?: string;
   }): string {
     const amountStr = formatCurrency(Math.max(0, params.outstandingPaise) / 100);
-    return `
-      <div style="font-family:Arial,sans-serif;font-size:14px;color:#0F172A;line-height:1.6">
-        <p>Namaste ${params.tenantName},</p>
-        <p>This is a friendly reminder that your rent for <b>${params.period}</b> at <b>${params.pgName}</b> is pending.</p>
-        <p><b>Amount due: ${amountStr}</b></p>
-        ${params.upiId ? `<p>You can pay directly via UPI: <b>${params.upiId}</b></p>` : ''}
-        <p>Thank you,<br/>${params.pgName}</p>
-      </div>`;
+    return brandedEmail({
+      heading: 'Rent reminder',
+      pgName: params.pgName,
+      bodyHtml: `<p style="margin:0 0 10px">Namaste ${escapeHtml(params.tenantName)},</p>
+        <p style="margin:0 0 10px">This is a friendly reminder that your rent for <strong>${escapeHtml(
+          params.period
+        )}</strong> at <strong>${escapeHtml(params.pgName)}</strong> is pending.</p>
+        <p style="margin:0 0 10px"><strong>Amount due: ${amountStr}</strong></p>
+        ${
+          params.upiId
+            ? `<p style="margin:0">You can pay directly via UPI: <strong>${escapeHtml(
+                params.upiId
+              )}</strong></p>`
+            : ''
+        }`,
+    });
   }
 
   /**

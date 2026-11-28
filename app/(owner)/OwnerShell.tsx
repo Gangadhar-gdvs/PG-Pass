@@ -30,7 +30,8 @@ import {
 } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { PropertySwitcher } from '@/components/owner/PropertySwitcher';
-import { OwnerTopBar } from '@/components/owner/OwnerTopBar';
+import { GlobalHeader } from '@/components/layout/GlobalHeader';
+import { useNotifications } from '@/hooks/useNotifications';
 import { BottomTabBar, type TabItem } from '@/components/ui/bottom-tab-bar';
 import { IdleLogout } from '@/components/auth/IdleLogout';
 import { Logo } from '@/components/brand/Logo';
@@ -92,12 +93,14 @@ export function OwnerShell({
   };
 
   const displayPhone = session.phoneNumber || '+91 Owner';
-  const isHome = pathname === '/dashboard';
   // Prefer the person's name for avatar initials; fall back to the phone.
   const avatarName = user?.displayName || displayPhone;
 
   // Owner profile picture (private storage → short-lived URL). Staff keep initials.
   const avatarUrl = useOwnerAvatarUrl(!isStaff);
+
+  // Drives the global header's bell dot (per-user unread count).
+  const { unreadCount } = useNotifications();
 
   return (
     <OwnerSessionProvider value={session}>
@@ -175,20 +178,25 @@ export function OwnerShell({
           </div>
         </aside>
 
-        {/* Main column. Only the home dashboard gets the app top bar (PG switcher +
-            profile); every other page shows its own sticky PageHeader. Desktop
-            uses the sidebar. */}
+        {/* Main column. The shared GlobalHeader (logo · bell · profile,
+            transparent→solid on scroll) sits on top of EVERY page. On desktop the
+            logo is hidden (the sidebar already has one) but bell + profile stay. */}
         <div className="flex-1 flex flex-col min-w-0 max-w-7xl w-full">
-          {isHome && <OwnerTopBar avatarUrl={avatarUrl} avatarName={avatarName} />}
+          <GlobalHeader
+            logoHref="/dashboard"
+            avatarName={avatarName}
+            avatarUrl={avatarUrl}
+            unreadCount={unreadCount}
+            onBell={() => router.push('/notifications')}
+            onProfile={() => router.push('/profile')}
+            maxWidth="max-w-7xl"
+            hideLogoOnDesktop
+          />
 
           {/* overflow-x-CLIP (not hidden): `hidden` turns <main> into a scroll
               container, which silently breaks position:sticky page headers.
               Bottom padding clears the fixed tab bar + home-indicator inset. */}
-          <main
-            className={`flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:py-7 w-full ${
-              isHome ? 'pt-2' : 'pt-[max(0.5rem,env(safe-area-inset-top))]'
-            }`}
-          >
+          <main className="flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 md:pb-7 w-full">
             <div className="animate-fade-up">{children}</div>
           </main>
         </div>

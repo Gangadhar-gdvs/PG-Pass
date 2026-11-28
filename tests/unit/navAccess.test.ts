@@ -17,7 +17,14 @@ describe('owner-console menu access', () => {
 
   it('staff with no permissions see only the everyday pages', () => {
     const visible = Object.keys(STAFF_PAGE_ACCESS).filter((h) => canAccessPage(h, 'staff', []));
-    expect(visible.sort()).toEqual(['/dashboard', '/notices', '/profile', '/tasks', '/visitors']);
+    expect(visible.sort()).toEqual([
+      '/dashboard',
+      '/notices',
+      '/notifications',
+      '/profile',
+      '/tasks',
+      '/visitors',
+    ]);
   });
 
   it('a permission unlocks exactly its pages', () => {

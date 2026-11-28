@@ -222,6 +222,7 @@ export interface Tenant {
   name: string;
   phone: string;
   phoneLast4?: string;
+  email?: string; // optional; lets us email residents who never installed the app
   idProofType?: string;
   idProofPhotoId?: string;
   emergencyContactName?: string;
@@ -271,6 +272,35 @@ export interface Notice {
   deletedAt?: Timestampish | null; // soft-delete
   createdAt?: Timestampish;
   updatedAt?: Timestampish;
+}
+
+/**
+ * In-app notification center entry — one per recipient, per role. Histories are
+ * isolated by `recipientUid`; owner/resident/admin never share a uid so they
+ * never see each other's notifications. Served only via /api/notifications.
+ */
+export type NotificationRole = 'owner' | 'staff' | 'resident' | 'admin';
+export type NotificationType =
+  | 'rent_paid'
+  | 'notice'
+  | 'subscription'
+  | 'maintenance'
+  | 'moveout'
+  | 'custom'
+  | 'system';
+export interface UserNotification {
+  id: string;
+  recipientUid: string;
+  recipientRole: NotificationRole;
+  type: NotificationType;
+  title: string;
+  body: string;
+  url?: string; // deep-link opened on tap (also the push click target)
+  read: boolean;
+  readAt?: Timestampish | null;
+  ownerId?: string; // scoping/audit for owner/staff/resident notifications
+  metadata?: Record<string, unknown>;
+  createdAt?: Timestampish;
 }
 
 /** A visitor entry at the PG gate (minimal data, retention-limited). */
