@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "staging": "node --env-file=.env.staging ./node_modules/next/dist/bin/next dev -p 3001",
+    "staging": "node -e \"require('fs').copyFileSync('.env.staging','.env.local')\" && next dev -p 3001",
     "build": "next build",
-    "build:staging": "node --env-file=.env.staging ./node_modules/next/dist/bin/next build",
+    "build:staging": "node -e \"require('fs').copyFileSync('.env.staging','.env.local')\" && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

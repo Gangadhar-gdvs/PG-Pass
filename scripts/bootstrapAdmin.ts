@@ -1,4 +1,4 @@
-import { initializeApp, getApps } from 'firebase-admin/app';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import * as fs from 'fs';
@@ -54,10 +54,19 @@ async function bootstrap() {
     process.env.FIREBASE_AUTH_EMULATOR_HOST = 'localhost:9099';
   }
 
+  let credential;
+  if (!isEmulator && process.env.FIREBASE_ADMIN_CREDENTIALS_B64) {
+    const json = JSON.parse(
+      Buffer.from(process.env.FIREBASE_ADMIN_CREDENTIALS_B64, 'base64').toString('utf-8')
+    );
+    credential = cert(json);
+  }
+
   const app =
     getApps().length === 0
       ? initializeApp({
           projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'pgpass-demo',
+          ...(credential ? { credential } : {}),
         })
       : getApps()[0];
 
@@ -73,7 +82,7 @@ async function bootstrap() {
     {
       id: uid,
       email: (existing?.email || '').toLowerCase(),
-      name: existing?.displayName || undefined,
+      ...(existing?.displayName ? { name: existing.displayName } : {}),
       role: 'super',
       permissions: [],
       accountStatus: 'active',

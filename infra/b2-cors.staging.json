@@ -1,0 +1,1 @@
+[{"corsRuleName":"pgpass-staging-uploads","allowedOrigins":["https://staging-pgpass.vercel.app","http://localhost:3001"],"allowedOperations":["s3_put","s3_get","s3_head"],"allowedHeaders":["*"],"exposeHeaders":["etag"],"maxAgeSeconds":3600}]

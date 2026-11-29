@@ -5,13 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
-  Home,
   KeyRound,
-  LayoutGrid,
   Menu,
   PlayCircle,
-  Route,
-  User,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,6 +16,7 @@ import { InstallPrompt } from '@/components/pwa/InstallPrompt';
 import { Logo } from '@/components/brand/Logo';
 import { Icon3D, IconBubble, type Icon3DName } from '@/components/brand/Icon3D';
 import { Illustration } from '@/components/brand/Illustration';
+import { useScrolled } from '@/hooks/useScrolled';
 import toast from 'react-hot-toast';
 
 /** The six pillars shown as 3D tiles (ref: "Everything You Need in One App"). */
@@ -48,18 +45,23 @@ const STEPS: { n: string; icon: Icon3DName; title: string; desc: string }[] = [
   { n: '3', icon: 'rupee', title: 'Collect & remind', desc: 'Residents pay to your UPI. Send 1-tap reminders and verify payments in seconds.' },
 ];
 
-const SECTION_NAV = [
-  { href: '#top', label: 'Home', icon: Home },
-  { href: '#features', label: 'Features', icon: LayoutGrid },
-  { href: '#how', label: 'Workflow', icon: Route },
-  { href: '#resident', label: 'Residents', icon: KeyRound },
-  { href: '/login', label: 'Account', icon: User },
+/** Single source of truth for landing page width and horizontal side gutters. */
+const LANDING_CONTAINER = 'mx-auto w-full max-w-[1400px] px-3 sm:px-5 lg:px-6';
+
+const HERO_PILLARS: { icon: Icon3DName; lines: [string, string?] }[] = [
+  { icon: 'house', lines: ['Hostel', 'Management'] },
+  { icon: 'residents', lines: ['Residents', 'Management'] },
+  { icon: 'staff', lines: ['Staff', 'Management'] },
+  { icon: 'wallet', lines: ['Bills & Payments'] },
+  { icon: 'wrench', lines: ['Maintenance'] },
+  { icon: 'bell-purple', lines: ['Reminders &', 'Alerts'] },
 ];
 
 export default function LandingPage() {
   const router = useRouter();
   const [tokenInput, setTokenInput] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const headerScrolled = useScrolled(8);
 
   const handleLookup = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,100 +77,161 @@ export default function LandingPage() {
     <div id="top" className="min-h-screen overflow-x-clip text-ink pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0">
       {/* ===================== TOP BAR ===================== */}
       <header
-        className="sticky top-0 z-40 px-4 sm:px-6"
+        className={`sticky top-0 z-40 pb-2.5 transition-colors duration-200 ${
+          headerScrolled
+            ? 'border-b border-[#EEE8FD] bg-white/90 backdrop-blur shadow-[0_10px_30px_-14px_rgba(70,40,160,0.25)]'
+            : 'border-b border-transparent bg-transparent'
+        }`}
         style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
       >
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <Link
-            href="/"
-            aria-label="PGPass home"
-            className="inline-flex items-center rounded-full glass-bar border border-white px-4 py-2.5 shadow-[0_12px_28px_-16px_rgba(70,40,160,0.5)] press"
-          >
-            <Logo size={38} />
-          </Link>
-
-          <nav className="hidden md:flex items-center gap-1 rounded-full glass-bar border border-white p-1.5 shadow-[0_12px_28px_-16px_rgba(70,40,160,0.5)]">
-            {[
-              { href: '#features', label: 'Features' },
-              { href: '#how', label: 'How it works' },
-              { href: '#resident', label: 'I’m a resident' },
-            ].map((l) => (
-              <a key={l.href} href={l.href} className="rounded-full px-4 py-2 text-[13px] font-bold text-ink-2 hover:bg-brand-50 hover:text-brand-700 transition-colors">
-                {l.label}
-              </a>
-            ))}
-            <Link href="/login" className="btn-pill !h-10 !px-5 !text-[13px]">
-              Sign in
+        <div className={`relative ${LANDING_CONTAINER}`}>
+          <div className="relative z-50 flex items-center justify-between gap-4">
+            <Link
+              href="/"
+              aria-label="PGPass home"
+              className={`inline-flex items-center py-2 transition-all duration-200 press ${
+                headerScrolled
+                  ? 'rounded-none border border-transparent bg-transparent px-0 shadow-none'
+                  : 'rounded-full glass-bar border border-white px-4 shadow-[0_12px_28px_-16px_rgba(70,40,160,0.45)]'
+              }`}
+            >
+              <Logo size={36} />
             </Link>
-          </nav>
 
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={menuOpen}
-            className="md:hidden grid h-12 w-12 place-items-center rounded-full glass-bar border border-white text-ink shadow-[0_12px_28px_-16px_rgba(70,40,160,0.5)] press"
-          >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-        </div>
+            <nav className="hidden md:flex items-center gap-1.5">
+              {[
+                { href: '#features', label: 'Features' },
+                { href: '#how', label: 'How it Works' },
+                { href: '#audiences', label: 'About' },
+                { href: '#resident', label: 'I’m a resident' },
+              ].map((l) => (
+                <a
+                  key={l.href}
+                  href={l.href}
+                  className={`rounded-full px-4 py-2 text-[14px] font-semibold text-ink-2 transition-all duration-150 hover:text-brand-700 ${
+                    headerScrolled
+                      ? 'hover:bg-brand-100/80'
+                      : 'hover:bg-white/80 hover:shadow-[0_6px_16px_-8px_rgba(70,40,160,0.35)]'
+                  }`}
+                >
+                  {l.label}
+                </a>
+              ))}
+            </nav>
 
-        {menuOpen && (
-          <div className="md:hidden mx-auto mt-2 max-w-6xl app-card rounded-[24px] p-2 animate-pop">
-            {[
-              { href: '#features', label: 'Features', icon: 'grid' as Icon3DName },
-              { href: '#how', label: 'How it works', icon: 'calendar-clock' as Icon3DName },
-              { href: '#resident', label: 'I’m a resident', icon: 'home-blue' as Icon3DName },
-            ].map((l) => (
-              <a
-                key={l.href}
-                href={l.href}
-                onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-3 rounded-2xl px-3 py-3 text-[15px] font-bold text-ink hover:bg-brand-50"
+            <div className="hidden md:flex items-center">
+              <Link
+                href="/login"
+                className={
+                  headerScrolled
+                    ? 'inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[14px] font-bold text-brand-700 hover:bg-brand-100/80 transition-colors'
+                    : 'btn-pill !h-10 !px-5 !text-[13.5px]'
+                }
               >
-                <Icon3D name={l.icon} size={28} /> {l.label}
-              </a>
-            ))}
-            <Link href="/login" className="btn-pill mt-1 w-full">
-              Sign in <ArrowRight className="h-4 w-4" />
-            </Link>
+                Sign In <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={menuOpen}
+              className={`md:hidden grid h-12 w-12 place-items-center text-ink transition-all duration-200 press ${
+                headerScrolled
+                  ? 'rounded-full border border-transparent bg-transparent shadow-none hover:bg-brand-100/80'
+                  : 'rounded-full glass-bar border border-white shadow-[0_12px_28px_-16px_rgba(70,40,160,0.5)]'
+              }`}
+            >
+              {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
-        )}
+
+          {menuOpen && (
+            <>
+              <div
+                aria-hidden
+                onClick={() => setMenuOpen(false)}
+                className="md:hidden fixed inset-0 z-40 bg-ink/15 backdrop-blur-[2px]"
+              />
+              <div className="md:hidden absolute inset-x-3 sm:inset-x-5 lg:inset-x-6 top-full z-50 mt-2 app-card rounded-[24px] p-2.5 shadow-[var(--shadow-float)] animate-pop">
+                {[
+                  { href: '#features', label: 'Features', icon: 'grid' as Icon3DName },
+                  { href: '#how', label: 'How it Works', icon: 'calendar-clock' as Icon3DName },
+                  { href: '#audiences', label: 'About', icon: 'building' as Icon3DName },
+                  { href: '#resident', label: 'I’m a resident', icon: 'home-blue' as Icon3DName },
+                ].map((l) => (
+                  <a
+                    key={l.href}
+                    href={l.href}
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-3 text-[15px] font-bold text-ink hover:bg-brand-50"
+                  >
+                    <Icon3D name={l.icon} size={28} /> {l.label}
+                  </a>
+                ))}
+                <Link href="/login" onClick={() => setMenuOpen(false)} className="btn-pill mt-1.5 w-full">
+                  Sign In <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            </>
+          )}
+        </div>
       </header>
 
-      <main className="px-4 sm:px-6">
+      <main>
         {/* ===================== HERO ===================== */}
-        <section className="relative mx-auto max-w-6xl pt-6 sm:pt-10 md:pt-14">
-          <div className="relative grid items-center gap-6 md:grid-cols-[1.05fr_1fr]">
-            <div className="relative z-10 max-w-[60%] min-[480px]:max-w-[62%] md:max-w-none">
-              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white/80 border border-white px-3 py-1.5 text-xs font-bold text-brand-700 shadow-[0_8px_18px_-12px_rgba(70,40,160,0.45)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-brand animate-pulse" />
-                100% free · no app for residents
+        <section className={`relative ${LANDING_CONTAINER} pt-3 sm:pt-4 md:pt-3`}>
+          <div className="relative grid items-center gap-4 md:gap-2 md:grid-cols-[1.05fr_0.95fr]">
+            <div className="relative z-10 max-w-[56%] min-[480px]:max-w-[60%] md:max-w-none">
+              <span className="hidden md:inline-flex items-center gap-2 rounded-full bg-white/85 border border-white px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-[0_8px_18px_-12px_rgba(70,40,160,0.4)]">
+                <Icon3D name="bolt" size={16} />
+                100% free · Direct UPI, 0% fees
               </span>
-              <h1 className="mt-2 md:mt-4 text-[34px] min-[420px]:text-[38px] sm:text-[52px] lg:text-[62px] font-extrabold leading-[1.04] tracking-[-0.035em] text-ink">
+              <h1 className="mt-2 md:mt-3.5 text-[34px] min-[420px]:text-[38px] sm:text-[52px] lg:text-[64px] xl:text-[68px] font-extrabold leading-[1.02] tracking-[-0.035em] text-ink">
                 Smart PG
                 <br />
                 Management,
                 <br />
                 <span className="swoosh text-gradient">Made Easy!</span>
               </h1>
-              <p className="mt-7 max-w-md text-[13.5px] sm:text-[17px] font-medium leading-relaxed text-ink-2">
+              <p className="mt-4 md:mt-5 max-w-[500px] text-[13.5px] sm:text-[16.5px] font-medium leading-[1.6] text-ink-2">
                 A complete solution for PG owners and residents to manage hostels, rooms, rent, maintenance
                 and more — with rent paid directly to your bank over UPI.
               </p>
-              <div className="mt-6 hidden md:flex flex-wrap items-center gap-3">
-                <Link href="/login" className="btn-pill !px-6">
+              <div className="mt-5 md:mt-6 hidden md:flex flex-wrap items-center gap-3.5">
+                <Link href="/login" className="btn-pill !h-12 !px-7 !text-[15px]">
                   <ArrowRight className="h-4.5 w-4.5" /> Get Started
                 </Link>
-                <a href="#how" className="btn-soft !px-5">
+                <a href="#how" className="btn-soft !h-12 !px-6 !text-[15px]">
                   <PlayCircle className="h-5 w-5 text-brand" fill="currentColor" fillOpacity={0.15} /> How It Works
                 </a>
               </div>
             </div>
 
-            {/* Building + phone scene — overlaps on phones like the ref, own column on desktop */}
-            <div className="pointer-events-none absolute -right-8 top-6 w-[58%] min-[480px]:w-[52%] md:static md:w-full md:flex md:justify-end">
-              <Illustration name="hero-landing" width={540} priority float className="md:w-[92%]" />
+            {/* Building + phone scene — overlaps on phones like the ref, fills right half cleanly on desktop */}
+            <div className="pointer-events-none absolute -right-5 top-8 w-[50%] min-[480px]:w-[48%] md:relative md:inset-auto md:w-full md:flex md:justify-center">
+              <div className="relative w-full md:w-fit md:-ml-6 lg:-ml-8">
+                <div
+                  aria-hidden
+                  className="hidden md:block absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[400px] w-[400px] lg:h-[460px] lg:w-[460px] rounded-full bg-[radial-gradient(circle,rgba(147,95,255,0.22)_0%,rgba(147,95,255,0.06)_55%,transparent_75%)]"
+                />
+                <div
+                  aria-hidden
+                  className="hidden md:flex absolute right-[16%] top-2 z-20 h-12 w-12 items-center justify-center rounded-2xl border border-white bg-white/95 shadow-[0_14px_28px_-10px_rgba(70,40,160,0.45)] animate-float"
+                >
+                  <Icon3D name="bell-purple" size={28} />
+                  <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-danger ring-2 ring-white" />
+                </div>
+                <Illustration
+                  name="hero-landing"
+                  width={510}
+                  priority
+                  float
+                  unoptimized
+                  className="relative z-10 md:!w-[430px] lg:!w-[510px] md:-mt-6 md:-mb-8"
+                />
+              </div>
             </div>
           </div>
 
@@ -182,33 +245,31 @@ export default function LandingPage() {
             </a>
           </div>
 
-          {/* Section strip (ref: Home · Features · Pricing · About · Account) */}
-          <nav
-            aria-label="Sections"
-            className="relative z-10 mt-6 md:mt-12 app-card rounded-[26px] grid grid-cols-5 divide-x divide-line/80 px-1 py-2.5"
-          >
-            {SECTION_NAV.map((s, i) => {
-              const Icon = s.icon;
-              const first = i === 0;
-              const cls = `relative flex flex-col items-center gap-1 py-1.5 text-[11.5px] sm:text-[13px] font-semibold ${first ? 'text-brand-700' : 'text-ink-2 hover:text-brand-700'}`;
-              const inner = (
-                <>
-                  <Icon className={`h-6 w-6 ${first ? 'text-brand' : 'text-[#8E88B8]'}`} fill={first ? 'currentColor' : 'none'} fillOpacity={first ? 0.18 : 0} />
-                  {s.label}
-                  {first && <span className="absolute -bottom-2 h-[3px] w-10 rounded-full bg-[image:var(--grad-brand)]" />}
-                </>
-              );
-              return s.href.startsWith('/') ? (
-                <Link key={s.label} href={s.href} className={cls}>{inner}</Link>
-              ) : (
-                <a key={s.label} href={s.href} className={cls}>{inner}</a>
-              );
-            })}
-          </nav>
+          {/* Bottom 6-pillar strip — below fold in normal window, visible in full-screen */}
+          <div className="relative z-20 mt-6 md:mt-5 app-card rounded-[24px] grid grid-cols-3 md:grid-cols-6 gap-y-2 md:gap-y-0 md:divide-x divide-line/80 px-2 py-2.5 md:px-4 md:py-4">
+            {HERO_PILLARS.map((p) => (
+              <a
+                key={p.lines.join(' ')}
+                href="#features"
+                className="flex flex-col items-center justify-center gap-2 px-2 py-2 text-center transition-transform hover:-translate-y-0.5"
+              >
+                <Icon3D name={p.icon} size={42} className="md:!h-11 md:!w-11" />
+                <span className="text-[11.5px] sm:text-[13px] font-bold leading-[1.25] text-ink">
+                  {p.lines[0]}
+                  {p.lines[1] && (
+                    <>
+                      <br />
+                      {p.lines[1]}
+                    </>
+                  )}
+                </span>
+              </a>
+            ))}
+          </div>
         </section>
 
         {/* ===================== TWO AUDIENCES (OWNERS vs RESIDENTS) ===================== */}
-        <section id="audiences" className="mx-auto max-w-6xl scroll-mt-24 pt-12 sm:pt-16">
+        <section id="audiences" className={`${LANDING_CONTAINER} scroll-mt-24 pt-12 sm:pt-16`}>
           <div className="text-center">
             <h2 className="text-[26px] sm:text-[34px] font-extrabold tracking-[-0.03em] text-ink">
               Built for <span className="text-gradient">both sides</span>
@@ -277,7 +338,7 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== FEATURES ===================== */}
-        <section id="features" className="mx-auto max-w-6xl scroll-mt-24 pt-6 sm:pt-10">
+        <section id="features" className={`${LANDING_CONTAINER} scroll-mt-24 pt-6 sm:pt-10`}>
           <div className="app-card relative overflow-hidden rounded-[30px] p-5 sm:p-8 lg:p-10">
             <div className="relative flex items-start justify-between gap-3">
               <div className="relative z-10 min-w-0 max-w-[68%] sm:max-w-none">
@@ -307,7 +368,7 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== WHY CHOOSE ===================== */}
-        <section className="mx-auto max-w-6xl pt-5 sm:pt-8">
+        <section className={`${LANDING_CONTAINER} pt-5 sm:pt-8`}>
           <div className="relative overflow-hidden rounded-[30px] border border-white bg-[linear-gradient(120deg,#F4EEFF_0%,#E5D7FE_100%)] p-5 sm:p-8 lg:p-10 shadow-[var(--shadow-glass)]">
             <div className="grid items-center gap-4 md:grid-cols-[1.1fr_1fr]">
               <div className="relative z-10 max-w-[62%] md:max-w-none">
@@ -341,7 +402,7 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== HOW IT WORKS ===================== */}
-        <section id="how" className="mx-auto max-w-6xl scroll-mt-24 pt-12 sm:pt-16">
+        <section id="how" className={`${LANDING_CONTAINER} scroll-mt-24 pt-12 sm:pt-16`}>
           <div className="mx-auto mb-7 max-w-lg text-center">
             <span className="chip">Workflow</span>
             <h2 className="mt-3 text-[26px] sm:text-[36px] font-extrabold tracking-[-0.03em] text-ink">
@@ -366,8 +427,8 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== RESIDENT LOOKUP ===================== */}
-        <section id="resident" className="mx-auto max-w-xl scroll-mt-24 pt-12 sm:pt-16">
-          <div className="app-card relative overflow-hidden rounded-[30px] p-6 sm:p-8 text-center shadow-[var(--shadow-float)]">
+        <section id="resident" className={`${LANDING_CONTAINER} scroll-mt-24 pt-12 sm:pt-16`}>
+          <div className="mx-auto max-w-xl app-card relative overflow-hidden rounded-[30px] p-6 sm:p-8 text-center shadow-[var(--shadow-float)]">
             <Illustration name="shield-orbit" width={190} float className="mx-auto" />
             <h2 className="mt-1 text-[24px] font-extrabold tracking-[-0.025em] text-ink">
               Staying at a <span className="text-gradient">PG?</span>
@@ -406,7 +467,7 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== CTA BAND ===================== */}
-        <section className="mx-auto max-w-6xl pt-12 sm:pt-16">
+        <section className={`${LANDING_CONTAINER} pt-12 sm:pt-16`}>
           <div className="cta-gradient relative overflow-hidden rounded-[28px] px-4 py-5 sm:px-8 sm:py-7 shadow-[var(--shadow-hero)]">
             <div aria-hidden className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-white/20 blur-3xl" />
             <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -433,7 +494,7 @@ export default function LandingPage() {
       </main>
 
       {/* ===================== FOOTER ===================== */}
-      <footer className="mx-auto mt-12 max-w-6xl px-4 sm:px-6 pb-8">
+      <footer className={`${LANDING_CONTAINER} mt-12 pb-8`}>
         <div className="app-card flex flex-col items-center justify-between gap-4 rounded-[26px] px-5 py-5 sm:flex-row">
           <div className="flex flex-col items-center gap-1 sm:flex-row sm:gap-3">
             <Logo size={30} />

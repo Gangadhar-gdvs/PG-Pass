@@ -18,9 +18,9 @@ export const ILLUSTRATIONS = {
   'hero-owner': { w: 402, h: 206 },
   'hero-resident': { w: 510, h: 294 },
   'hero-landing': { w: 491, h: 558 },
-  'shield-orbit': { w: 210, h: 136 },
-  clipboard: { w: 342, h: 240 },
-  'bell-cta': { w: 122, h: 110 },
+  'shield-orbit': { w: 640, h: 417 },
+  clipboard: { w: 760, h: 545 },
+  'bell-cta': { w: 320, h: 310 },
 } as const;
 
 export type IllustrationName = keyof typeof ILLUSTRATIONS;
@@ -31,6 +31,7 @@ export function Illustration({
   className = '',
   priority = false,
   float = false,
+  unoptimized = true,
   alt = '',
 }: {
   name: IllustrationName;
@@ -40,6 +41,8 @@ export function Illustration({
   priority?: boolean;
   /** Gentle idle bob (respects reduced-motion). */
   float?: boolean;
+  /** Serve raw PNG without Next.js downscaling for crisp hero artwork. */
+  unoptimized?: boolean;
   alt?: string;
 }) {
   const meta = ILLUSTRATIONS[name];
@@ -52,6 +55,7 @@ export function Illustration({
       width={width}
       height={height}
       priority={priority}
+      unoptimized={unoptimized}
       draggable={false}
       sizes={`${width}px`}
       className={`select-none pointer-events-none ${float ? 'animate-float' : ''} ${className}`}
