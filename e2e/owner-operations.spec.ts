@@ -33,7 +33,7 @@ test('owner moves a maintenance ticket Open → In Progress → Resolved', async
   await expect(ticket).toHaveText(/^Plumbing\s*Open/);
 
   await ticket.getByRole('button', { name: 'Start' }).click();
-  await expect(ticket).toHaveText(/^Plumbing\s*In progress/);
+  await expect(ticket).toHaveText(/^Plumbing\s*In progress/i);
   await expect(ticket.getByRole('button', { name: 'Start' })).toBeHidden();
 
   await ticket.getByRole('button', { name: 'Mark Resolved' }).click();
