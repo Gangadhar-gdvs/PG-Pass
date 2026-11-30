@@ -34,9 +34,9 @@ export interface OwnerAnalytics {
   defaulterCount: number;
   currentExpensePaise: number;
   currentNetPaise: number; // collected − expenses this period
-  // Which enhancement sections failed to load and were degraded to zero, so the
-  // UI can warn the owner instead of presenting "0 overdue / full net" as healthy.
-  degraded?: { aging?: boolean; expenses?: boolean };
+  // Which sections failed to load and were degraded to zero, so the UI can warn
+  // the owner instead of presenting "0 overdue / full net" as a healthy state.
+  degraded?: { occupancy?: boolean; trend?: boolean; aging?: boolean; expenses?: boolean };
 }
 
 export class AnalyticsService {
@@ -45,21 +45,34 @@ export class AnalyticsService {
     const periods = recentPeriods(currentPeriod, 6);
     const earliest = periods[0];
 
-    // Beds (occupancy) + recent rent records (trend) are the CORE of analytics;
-    // if either fails the request should surface the error. Defaulter aging and
-    // expenses are ENHANCEMENTS — a failure there (e.g. a missing composite index
-    // on one collection) must degrade gracefully to zeros rather than blank the
-    // entire analytics page. Each is isolated so one bad query can't take down
-    // occupancy/collection numbers the owner relies on.
-    const [bedsSnap, recordsSnap, defaultersRaw, currentExpenseRaw] = await Promise.all([
-      adminDb.collection('beds').where('ownerId', '==', ownerId).limit(1000).get(),
+    // EVERY sub-query is isolated so one failure (e.g. a Firestore composite
+    // index that hasn't finished building in this project) degrades that section
+    // to zeros rather than blanking the whole analytics page with a dead error.
+    // The trend query (`period` range + orderBy) is the most index-sensitive, so
+    // it must not be able to take occupancy down with it.
+    const [bedsRaw, recordsRaw, defaultersRaw, currentExpenseRaw] = await Promise.all([
+      adminDb
+        .collection('beds')
+        .where('ownerId', '==', ownerId)
+        .limit(1000)
+        .get()
+        .then((snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id } as Bed)))
+        .catch((e) => {
+          console.warn('analytics: beds query failed, degrading occupancy to empty:', e?.code || e?.message);
+          return null;
+        }),
       adminDb
         .collection('rent_records')
         .where('ownerId', '==', ownerId)
         .where('period', '>=', earliest)
         .orderBy('period', 'asc')
         .limit(1000)
-        .get(),
+        .get()
+        .then((snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id } as RentRecord)))
+        .catch((e) => {
+          console.warn('analytics: rent-records trend query failed (missing composite index?), degrading trend to empty:', e?.code || e?.message);
+          return null;
+        }),
       rentService.getDefaulters(ownerId, todayIso, 500).catch((e) => {
         console.warn('analytics: getDefaulters failed, degrading aging to empty:', e?.code || e?.message);
         return null; // null (vs []) distinguishes "failed" from "genuinely none"
@@ -70,12 +83,14 @@ export class AnalyticsService {
       }),
     ]);
 
+    const bedsDegraded = bedsRaw === null;
+    const trendDegraded = recordsRaw === null;
     const agingDegraded = defaultersRaw === null;
     const expensesDegraded = currentExpenseRaw === null;
     const defaulters = defaultersRaw ?? [];
     const currentExpensePaise = currentExpenseRaw ?? 0;
 
-    const beds = bedsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Bed));
+    const beds = bedsRaw ?? [];
     const totalBeds = beds.length;
     const occupiedBeds = beds.filter((b) => b.status !== 'vacant').length;
     const vacantBeds = totalBeds - occupiedBeds;
@@ -85,7 +100,7 @@ export class AnalyticsService {
       0
     );
 
-    const records = recordsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as RentRecord));
+    const records = recordsRaw ?? [];
     const trend = aggregateTrend(records, periods);
     const current = trend[trend.length - 1];
 
@@ -134,8 +149,15 @@ export class AnalyticsService {
       defaulterCount: defaulters.length,
       currentExpensePaise,
       currentNetPaise: current.collectedPaise - currentExpensePaise,
-      ...(agingDegraded || expensesDegraded
-        ? { degraded: { ...(agingDegraded ? { aging: true } : {}), ...(expensesDegraded ? { expenses: true } : {}) } }
+      ...(bedsDegraded || trendDegraded || agingDegraded || expensesDegraded
+        ? {
+            degraded: {
+              ...(bedsDegraded ? { occupancy: true } : {}),
+              ...(trendDegraded ? { trend: true } : {}),
+              ...(agingDegraded ? { aging: true } : {}),
+              ...(expensesDegraded ? { expenses: true } : {}),
+            },
+          }
         : {}),
     };
   }

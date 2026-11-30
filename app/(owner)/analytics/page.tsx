@@ -31,6 +31,7 @@ interface Analytics {
   currentDuePaise: number;
   monthlyRevenuePotentialPaise: number;
   trend: PeriodStat[];
+  degraded?: { occupancy?: boolean; trend?: boolean; aging?: boolean; expenses?: boolean };
   aging: {
     due0to30Paise: number;
     due31to60Paise: number;
@@ -45,7 +46,6 @@ interface Analytics {
   defaulterCount: number;
   currentExpensePaise: number;
   currentNetPaise: number;
-  degraded?: { aging?: boolean; expenses?: boolean };
 }
 
 type KpiTone = 'default' | 'good' | 'warn';
@@ -239,7 +239,10 @@ export default function AnalyticsPage() {
     );
   }
 
-  if (!data || data.totalBeds === 0) {
+  // Genuinely-empty (no beds AND nothing failed) → onboarding hint. If beds
+  // failed to load (degraded.occupancy), fall through to render the page with a
+  // warning banner instead of a misleading "no data yet" screen.
+  if (!data || (data.totalBeds === 0 && !data.degraded?.occupancy)) {
     return (
       <div className="max-w-5xl mx-auto space-y-5">
         <AnalyticsHeader />
@@ -292,7 +295,14 @@ export default function AnalyticsPage() {
   // Which sub-reports failed (shown as ₹0) — same wording as before, split into
   // the banner's title/description.
   const degradedParts = data.degraded
-    ? [data.degraded.aging && 'Overdue / outstanding', data.degraded.expenses && 'expenses'].filter(Boolean).join(' and ')
+    ? [
+        data.degraded.occupancy && 'Occupancy',
+        data.degraded.trend && 'collection trend',
+        data.degraded.aging && 'Overdue / outstanding',
+        data.degraded.expenses && 'expenses',
+      ]
+        .filter(Boolean)
+        .join(', ')
     : '';
 
   return (

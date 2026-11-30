@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutGrid, Plus, X } from 'lucide-react';
+import { Menu, Plus, X } from 'lucide-react';
 import { IconTile, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 
 export interface TabItem {
@@ -224,11 +224,9 @@ export function BottomTabBar({
               {tabShell(
                 moreActive,
                 'More',
-                <LayoutGrid
+                <Menu
                   className="h-6 w-6"
-                  strokeWidth={moreActive ? 2.3 : 2}
-                  fill={moreActive ? 'currentColor' : 'none'}
-                  fillOpacity={moreActive ? 0.16 : 0}
+                  strokeWidth={moreActive ? 2.6 : 2.2}
                 />
               )}
             </button>

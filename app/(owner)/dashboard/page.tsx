@@ -8,7 +8,7 @@ import {
   subscribeToOwnerRentRecords,
 } from '@/lib/firestore';
 import { getCurrentPeriod, formatCurrency, getWhatsAppLink, errorMessage, depositPaidRupees, todayIST, telHref } from '@/lib/utils';
-import { apiGet, apiPost, apiPatch } from '@/lib/client/api';
+import { apiGet, apiPost, apiPatch, SessionExpiredError } from '@/lib/client/api';
 import { Bed, Owner, RentRecord } from '@/types';
 import { StatsBar, StatsRow } from '@/components/owner/StatsBar';
 import {
@@ -255,26 +255,36 @@ export default function OwnerDashboardPage() {
         // One round-trip for profile + beds + tenants + rent + summary (server
         // computes them concurrently with the warm Admin SDK). Replaces the
         // separate /api/owners and /api/owners/summary calls on first load.
+        //
+        // Routed through apiGet (NOT raw fetch) so a 401 from a stale/superseded
+        // session cookie is caught by the global 401 interceptor
+        // (useSessionExpiryRedirect) and the page reloads through the server-gated
+        // layout to re-sync or redirect — instead of getting stuck on the generic
+        // "Couldn't load your dashboard" error until a manual re-login.
         const qs = propertyFilter ? `?propertyId=${encodeURIComponent(propertyFilter)}` : '';
-        const res = await fetch(`/api/owners/bootstrap${qs}`, { signal: controller.signal });
+        const data = await apiGet<{
+          profile: Owner | null;
+          beds?: Bed[];
+          tenants?: import('@/types').Tenant[];
+          rentRecords?: RentRecord[];
+          summary?: import('@/components/owner/StatsBar').DashboardSummary | null;
+        }>(`/api/owners/bootstrap${qs}`, { signal: controller.signal });
         if (!isCurrent()) return; // a newer load superseded this one
-        if (res.ok) {
-          const data = await res.json();
-          // No profile yet → first-time onboarding (wizard). Not an error.
-          setOwner(data.profile ?? null);
-          setBootstrap({
-            beds: data.beds || [],
-            tenants: data.tenants || [],
-            rentRecords: data.rentRecords || [],
-          });
-          if (data.rentRecords) setRentRecords(data.rentRecords);
-          if (data.summary) setSummary(data.summary);
-        } else {
-          setOwnerError(true);
-        }
+        // No profile yet → first-time onboarding (wizard). Not an error.
+        setOwner(data.profile ?? null);
+        setBootstrap({
+          beds: data.beds || [],
+          tenants: data.tenants || [],
+          rentRecords: data.rentRecords || [],
+        });
+        if (data.rentRecords) setRentRecords(data.rentRecords);
+        if (data.summary) setSummary(data.summary);
       } catch (e) {
-        // Network failure or the 12s abort above.
         if (!isCurrent()) return;
+        // A 401 (SessionExpiredError) already triggered the interceptor's reload;
+        // don't flash the error card in that case. Any other failure (network,
+        // 12s abort, 5xx) shows the retryable error state.
+        if (e instanceof SessionExpiredError) return;
         console.error('Error fetching owner profile:', e);
         setOwnerError(true);
       } finally {
