@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   signInWithPopup,
   GoogleAuthProvider,
@@ -39,8 +39,13 @@ function authErrorCode(e: unknown): string {
   return '';
 }
 
-export default function ResidentLoginPage() {
+function ResidentLoginInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Reason banners when the app redirected the resident here after a session
+  // ended — mirrors the owner login so the message is clear, never a dead state.
+  const wasKicked = searchParams.get('kicked') === '1';
+  const isExpired = searchParams.get('expired') === 'true';
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -315,6 +320,19 @@ export default function ResidentLoginPage() {
       footnote="Your data stays private to you and your PG"
     >
       <div className="theme-resident space-y-2.5 sm:space-y-3">
+        {(wasKicked || isExpired) && !pendingGoogle && (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-[12.5px] font-semibold text-amber-900 ring-1 ring-amber-200"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {wasKicked
+                ? 'You were signed out because this account was opened on another device. Please sign in again to continue.'
+                : 'Your session has ended. Please sign in again to continue.'}
+            </span>
+          </div>
+        )}
         {pendingGoogle ? (
           <>
             <div>
@@ -538,5 +556,14 @@ export default function ResidentLoginPage() {
       </div>
       {confirmDialogEl}
     </AuthShell>
+  );
+}
+
+export default function ResidentLoginPage() {
+  // useSearchParams (for the session-reason banner) requires a Suspense boundary.
+  return (
+    <Suspense fallback={null}>
+      <ResidentLoginInner />
+    </Suspense>
   );
 }

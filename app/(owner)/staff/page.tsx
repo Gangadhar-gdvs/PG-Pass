@@ -28,7 +28,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { CardListSkeleton, ListSkeleton } from '@/components/ui/skeletons';
 import { PageHeader, SectionCard, InfoBanner } from '@/components/ui/dashboard-kit';
 import { GlyphTile, IconBubble } from '@/components/brand/Icon3D';
-import { validatePhone, sanitizeText } from '@/lib/security';
+import { validatePhone, validateEmail, sanitizeText } from '@/lib/security';
 import { errorMessage, ownerPlanTier } from '@/lib/utils';
 import { fetchJson } from '@/hooks/useAsyncData';
 import { apiPost, apiPatch, apiDelete } from '@/lib/client/api';
@@ -122,6 +122,12 @@ function StaffPageInner() {
       return;
     }
 
+    const emailValidation = validateEmail(email);
+    if (!emailValidation.valid) {
+      toast.error(emailValidation.error || 'Please enter a valid email address');
+      return;
+    }
+
     const phoneValidation = validatePhone(phone);
     if (!phoneValidation.valid) {
       setPhoneError(phoneValidation.error || 'Enter a valid 10-digit mobile number');
@@ -132,7 +138,7 @@ function StaffPageInner() {
     try {
       const data = await apiPost<{ setupLink?: string }>('/api/staff', {
         name: cleanName,
-        email: email.trim().toLowerCase(),
+        email: emailValidation.cleaned.toLowerCase(),
         phone: phoneValidation.cleaned,
       });
 

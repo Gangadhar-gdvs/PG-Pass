@@ -79,6 +79,15 @@ export function CheckInGuestModal({
     e?.preventDefault();
     if (loading) return;
     if (name.trim().length < 2) return toast.error('Enter the guest name');
+    // Per-field amount checks so the owner gets a precise message (not just the
+    // computed-total catch), and a negative rate/flat can never slip through.
+    if (mode === 'per_night') {
+      const r = Number(rate);
+      if (!Number.isFinite(r) || r <= 0) return toast.error('Enter a valid nightly rate');
+    } else {
+      const f = Number(flat);
+      if (!Number.isFinite(f) || f <= 0) return toast.error('Enter a valid total amount');
+    }
     if (total <= 0) return toast.error('Enter a valid amount');
     setLoading(true);
     try {

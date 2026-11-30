@@ -281,10 +281,24 @@ export default function OwnerDashboardPage() {
         if (data.summary) setSummary(data.summary);
       } catch (e) {
         if (!isCurrent()) return;
-        // A 401 (SessionExpiredError) already triggered the interceptor's reload;
-        // don't flash the error card in that case. Any other failure (network,
-        // 12s abort, 5xx) shows the retryable error state.
-        if (e instanceof SessionExpiredError) return;
+        // 401 (SessionExpiredError): the global interceptor
+        // (useSessionExpiryRedirect) already owns this — it either reloads to
+        // re-sync a recoverable session or redirects to login if it's gone. We
+        // just clear the refresh throttle so the reload actually re-mints the
+        // session cookie, and do NOT show the error card (that would flash a
+        // retry state for a split second before the interceptor navigates).
+        if (e instanceof SessionExpiredError) {
+          if (typeof window !== 'undefined' && ownerId) {
+            try {
+              for (let s = 0; s < 4; s++) {
+                sessionStorage.removeItem(`pgp_last_session_refresh_owner_${s}_${ownerId}`);
+              }
+            } catch {
+              /* storage blocked */
+            }
+          }
+          return;
+        }
         console.error('Error fetching owner profile:', e);
         setOwnerError(true);
       } finally {
@@ -629,8 +643,18 @@ export default function OwnerDashboardPage() {
             action={
               <Button
                 onClick={() => {
-                  setOwnerError(false);
-                  reloadOwner();
+                  // A full reload is the only reliable recovery: it re-runs the
+                  // server-gated layout (re-validating the session) AND re-mounts
+                  // the live beds/tenants/rent listeners. Re-calling reloadOwner()
+                  // alone can't clear a listener error (bedsError/tenantsError/
+                  // rentError) or re-subscribe a dropped stream, which left Retry
+                  // stuck on the error card.
+                  if (typeof window !== 'undefined') {
+                    window.location.reload();
+                  } else {
+                    setOwnerError(false);
+                    reloadOwner();
+                  }
                 }}
               >
                 <RefreshCw className="h-4 w-4" />

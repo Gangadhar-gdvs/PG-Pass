@@ -846,6 +846,13 @@ export function PropertySetupWizard({
                   toast.error('Please select at least 1 room sharing format');
                   return;
                 }
+                // Every selected format must carry a positive rent BEFORE moving
+                // on — otherwise the error only surfaced at the final submit.
+                const noRent = activeFormatsList.find((fmt) => !(Number(rents[fmt.sharing]) > 0));
+                if (noRent) {
+                  toast.error(`Enter a valid monthly rent for the ${noRent.label || noRent.sharing}-sharing format`);
+                  return;
+                }
                 setStep(4);
               }}
               className="w-full sm:w-auto"

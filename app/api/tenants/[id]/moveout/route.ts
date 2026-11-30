@@ -4,6 +4,7 @@ import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
 import { tenantsService } from '@/lib/server/services/tenants.service';
 import { STAFF_PERMISSIONS } from '@/lib/constants/permissions';
+import { moveOutTenantSchema } from '@/lib/validation';
 
 export const POST = withErrorHandler(
   withAuth(
@@ -15,29 +16,19 @@ export const POST = withErrorHandler(
         const { id } = await ctx.params;
         const ownerId = ctx.auth.ownerId || ctx.auth.uid;
 
-        let body: {
-          moveOutDate?: string;
-          depositDeductionsPaise?: number;
-          deductionReason?: string;
-          refundPaise?: number;
-        };
-
+        let raw: unknown;
         try {
-          body = await req.json();
+          raw = await req.json();
         } catch {
           throw new AppError(400, 'Invalid JSON body');
         }
 
-        if (!body.moveOutDate) {
-          throw new AppError(400, 'moveOutDate is required');
+        const parsed = moveOutTenantSchema.safeParse(raw);
+        if (!parsed.success) {
+          throw new AppError(400, parsed.error.issues[0]?.message || 'Invalid move-out details');
         }
 
-        const result = await tenantsService.moveOutTenant(id, ownerId, {
-          moveOutDate: body.moveOutDate,
-          depositDeductionsPaise: body.depositDeductionsPaise,
-          deductionReason: body.deductionReason,
-          refundPaise: body.refundPaise,
-        });
+        const result = await tenantsService.moveOutTenant(id, ownerId, parsed.data);
 
         return NextResponse.json(result);
       },

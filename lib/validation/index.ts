@@ -78,6 +78,15 @@ export const updateTenantSchema = z.object({
   securityDepositPaise: z.number().int().min(0).optional(),
 });
 
+// Tenant move-out schema. `moveOutDate` must be a real YYYY-MM-DD (it feeds date
+// math + is persisted), deposit settlement amounts non-negative paise.
+export const moveOutTenantSchema = z.object({
+  moveOutDate: z.string().refine(isValidIsoDate, 'Move-out date must be a valid date (YYYY-MM-DD)'),
+  depositDeductionsPaise: z.number().int().min(0, 'Deductions must be 0 or positive paise').optional(),
+  deductionReason: z.string().max(200).optional(),
+  refundPaise: z.number().int().min(0, 'Refund must be 0 or positive paise').optional(),
+});
+
 // Deposit ledger entry schema
 export const depositEntrySchema = z.object({
   type: z.enum(['installment', 'deduction', 'refund']),

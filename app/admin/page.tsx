@@ -48,7 +48,7 @@ import { Dropdown } from '@/components/ui/dropdown';
 import { Drawer } from '@/components/ui/drawer';
 import { formatCurrency, errorMessage, readApiError } from '@/lib/utils';
 import { validateEmail, validatePassword } from '@/lib/security';
-import { apiGet, apiPost, apiPatch } from '@/lib/client/api';
+import { apiGet, apiPost, apiPatch, addResponseInterceptor } from '@/lib/client/api';
 import type { SubscriptionRequest } from '@/types';
 import { config } from '@/lib/config';
 import { Avatar } from '@/components/ui/avatar';
@@ -527,6 +527,55 @@ export default function SuperAdminPortalPage() {
       setSubmitting(false);
     }
   };
+
+  // Mid-session auth failure (expired/invalid session cookie, or the admin was
+  // suspended). Drop straight back to the admin sign-in form with a clear
+  // message instead of leaving a dead console flashing "Failed to load" toasts.
+  // Ref-guarded so concurrent failing calls only trigger one teardown.
+  const sessionLostRef = useRef(false);
+  const handleSessionLost = useCallback(
+    async (message: string) => {
+      if (sessionLostRef.current) return;
+      sessionLostRef.current = true;
+      try {
+        await signOut(getPanelAuth('admin', adminSlot)).catch(() => {});
+        clearLocalData('admin', { slot: adminSlot });
+      } catch {
+        /* best-effort */
+      }
+      setCurrentUser(null);
+      setIsAdmin(false);
+      setStats(null);
+      setAuthError(message);
+    },
+    [adminSlot]
+  );
+
+  // Wire the client API layer: any admin API call that comes back 401 (session
+  // gone) or 403 ADMIN_SUSPENDED tears down to the login form. Admin has no
+  // separate login route (the form lives at /admin), so unlike owner/resident it
+  // can't be handled by useSessionExpiryRedirect — it's handled in-page here.
+  useEffect(() => {
+    const unregister = addResponseInterceptor(async (res) => {
+      if (res.ok) {
+        sessionLostRef.current = false; // a good call means we're healthy again
+        return;
+      }
+      if (res.status !== 401 && res.status !== 403) return;
+      let code: string | undefined;
+      try {
+        code = (await res.clone().json())?.code;
+      } catch {
+        /* no/!json body */
+      }
+      if (res.status === 401) {
+        handleSessionLost('Your admin session has ended. Please sign in again.');
+      } else if (code === 'ADMIN_SUSPENDED') {
+        handleSessionLost('This admin account has been suspended. Contact a super admin.');
+      }
+    });
+    return unregister;
+  }, [handleSessionLost]);
 
   const handleAdminLogout = async () => {
     try {

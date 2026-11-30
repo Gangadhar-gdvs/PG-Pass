@@ -9,8 +9,8 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { Drawer } from '@/components/ui/drawer';
 import { IconBubble, Icon3D, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 import { UserRound } from 'lucide-react';
-import { validatePhone, sanitizeText } from '@/lib/security';
-import { errorMessage, todayIST, normalizePhone } from '@/lib/utils';
+import { validatePhone, validateEmail, sanitizeText } from '@/lib/security';
+import { errorMessage, todayIST } from '@/lib/utils';
 import { apiPost } from '@/lib/client/api';
 import toast from 'react-hot-toast';
 
@@ -119,17 +119,35 @@ export function AddTenantModal({
       return;
     }
 
+    // Optional email: only validate when the owner entered one.
+    const trimmedEmail = email.trim();
+    if (trimmedEmail && !validateEmail(trimmedEmail).valid) {
+      toast.error('Please enter a valid email address, or leave it blank');
+      return;
+    }
+
+    // Optional emergency contact phone: if entered, it must be a valid number.
+    let cleanEmPhone: string | undefined;
+    if (emPhone.trim()) {
+      const emPhoneValidation = validatePhone(emPhone);
+      if (!emPhoneValidation.valid) {
+        toast.error('Emergency contact number must be a valid 10-digit mobile number, or leave it blank');
+        return;
+      }
+      cleanEmPhone = emPhoneValidation.cleaned;
+    }
+
     setLoading(true);
     try {
       const data = await apiPost<{ tenant: { id: string }; rawPortalToken?: string }>('/api/tenants', {
         bedId: bed.id,
         name: sanitizedName,
         phone: cleanPhone,
-        email: email.trim() || undefined,
+        email: trimmedEmail || undefined,
         moveInDate,
         idProofType,
         emergencyContactName: emName.trim() || undefined,
-        emergencyContactPhone: normalizePhone(emPhone) || undefined,
+        emergencyContactPhone: cleanEmPhone,
         emergencyContactRelation: emRelation.trim() || undefined,
         securityDepositPaise: Math.round(depositVal * 100),
         depositPaidPaise: Math.round(depositVal * 100),
