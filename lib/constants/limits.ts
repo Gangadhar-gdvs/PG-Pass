@@ -53,6 +53,94 @@ export const SESSION_COOKIE_NAME = '__session';
 // newer login supersedes older devices.
 export const SESSION_ID_COOKIE_NAME = '__pgp_sid';
 
+// Panel-scoped session cookies isolate Admin, Owner/Staff, and Resident logins
+// on the same browser so logging in or out in one panel never overwrites or
+// signs out the other panels. Owner/Staff keeps the primary `__session` /
+// `__pgp_sid` pair.
+export const ADMIN_SESSION_COOKIE_NAME = '__pgp_admin_session';
+export const ADMIN_SESSION_ID_COOKIE_NAME = '__pgp_admin_sid';
+export const RESIDENT_SESSION_COOKIE_NAME = '__pgp_resident_session';
+export const RESIDENT_SESSION_ID_COOKIE_NAME = '__pgp_resident_sid';
+
+export type AuthPanel = 'owner' | 'resident' | 'admin';
+
+export const MAX_PANEL_SLOTS = 4;
+export const PANEL_SLOTS = [0, 1, 2, 3] as const;
+export type PanelSlot = (typeof PANEL_SLOTS)[number];
+export const PANEL_SLOT_QUERY_PARAM = 'pgp_u';
+
+export const PANEL_COOKIE_NAMES: Record<AuthPanel, { session: string; sid: string }> = {
+  owner: {
+    session: SESSION_COOKIE_NAME,
+    sid: SESSION_ID_COOKIE_NAME,
+  },
+  admin: {
+    session: ADMIN_SESSION_COOKIE_NAME,
+    sid: ADMIN_SESSION_ID_COOKIE_NAME,
+  },
+  resident: {
+    session: RESIDENT_SESSION_COOKIE_NAME,
+    sid: RESIDENT_SESSION_ID_COOKIE_NAME,
+  },
+};
+
+const PANEL_SLOT_PREFIX: Record<AuthPanel, string> = {
+  owner: 'o',
+  admin: 'a',
+  resident: 'r',
+};
+
+export function parsePanelSlot(value: string | number | null | undefined): PanelSlot | null {
+  if (value === 0 || value === '0') return 0;
+  if (value === 1 || value === '1') return 1;
+  if (value === 2 || value === '2') return 2;
+  if (value === 3 || value === '3') return 3;
+  return null;
+}
+
+export function getPanelCookieNames(
+  panel: AuthPanel,
+  slot: PanelSlot = 0
+): { session: string; sid: string } {
+  if (slot === 0) return PANEL_COOKIE_NAMES[panel];
+  const prefix = PANEL_SLOT_PREFIX[panel];
+  return {
+    session: `__pgp_${prefix}${slot}_session`,
+    sid: `__pgp_${prefix}${slot}_sid`,
+  };
+}
+
+export function getSlotsIndicatorCookieName(panel: AuthPanel): string {
+  return `__pgp_slots_${panel}`;
+}
+
+export function parseSlotsIndicator(value: string | null | undefined): PanelSlot[] {
+  if (!value) return [];
+  const seen = new Set<PanelSlot>();
+  for (const part of value.split(',')) {
+    const slot = parsePanelSlot(part.trim());
+    if (slot !== null) seen.add(slot);
+  }
+  return Array.from(seen).sort((a, b) => a - b);
+}
+
+export function encodeSlotsIndicator(slots: Iterable<PanelSlot>): string {
+  return Array.from(new Set(slots))
+    .sort((a, b) => a - b)
+    .join(',');
+}
+
+export function parseAuthPanel(value: string | null | undefined): AuthPanel | null {
+  if (value === 'owner' || value === 'admin' || value === 'resident') return value;
+  return null;
+}
+
+export function panelForRole(role: string | null | undefined): AuthPanel {
+  if (role === 'admin') return 'admin';
+  if (role === 'resident' || role === 'tenant') return 'resident';
+  return 'owner';
+}
+
 // Idle auto-logout (minutes of inactivity before forced sign-out). Tiered by
 // privilege per OWASP/financial norms: tighter for higher-privilege roles.
 export const IDLE_TIMEOUT_MINUTES: Record<string, number> = {

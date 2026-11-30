@@ -33,8 +33,8 @@ const PLAN_LABEL: Record<string, string> = { free: 'Free', growth: 'Growth', pro
 
 /** Owner / staff profile: identity, photo, PG details, rent rules, plan, properties. */
 export default function ProfilePage() {
-  const { role, email, phoneNumber, properties, selectedPropertyId, setSelectedPropertyId } = useOwnerSession();
-  const { user, logout } = useAuth();
+  const { role, slot, email, phoneNumber, properties, selectedPropertyId, setSelectedPropertyId } = useOwnerSession();
+  const { user, logout } = useAuth({ panel: 'owner', slot: slot ?? 0 });
   const isStaff = role === 'staff';
   const avatarUrl = useOwnerAvatarUrl(!isStaff);
 

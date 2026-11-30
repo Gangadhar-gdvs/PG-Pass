@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { redactValue, sanitizeObject } from '@/lib/server/monitoring/logger';
+import { validateEmail, validatePassword } from '@/lib/security';
 
 describe('PII Masking & Log Sanitization (DPDP Compliance)', () => {
   it('masks Indian phone numbers showing only last 4 digits', () => {
@@ -44,5 +45,24 @@ describe('PII Masking & Log Sanitization (DPDP Compliance)', () => {
     };
     expect(sanitized.meta.pin).toBe('[REDACTED]');
     expect(sanitized.meta.details.clientPhone).toBe('******6655');
+  });
+});
+
+describe('Auth Email & Password Validation', () => {
+  it('validates email format and trims whitespace', () => {
+    expect(validateEmail('  owner@pgpass.in ').valid).toBe(true);
+    expect(validateEmail('  owner@pgpass.in ').cleaned).toBe('owner@pgpass.in');
+    expect(validateEmail('not-an-email').valid).toBe(false);
+    expect(validateEmail('').valid).toBe(false);
+  });
+
+  it('enforces strong password rules on signup while rejecting <6 chars on signin', () => {
+    expect(validatePassword('12345', 'signin').valid).toBe(false);
+    expect(validatePassword('legacy6', 'signin').valid).toBe(true);
+
+    expect(validatePassword('weakpass', 'signup').valid).toBe(false);
+    expect(validatePassword('Weakpass1', 'signup').valid).toBe(false); // missing symbol
+    expect(validatePassword('Weak pass1!', 'signup').valid).toBe(false); // spaces disallowed
+    expect(validatePassword('E2e@PgPass2026', 'signup').valid).toBe(true);
   });
 });

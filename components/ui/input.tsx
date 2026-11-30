@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Search } from "lucide-react";
+import { Eye, EyeOff, Search } from "lucide-react";
 
 /** Shared label style for every form control (sentence case, ink-2). */
 export const fieldLabelClass = "text-[13px] font-semibold text-ink-2";
@@ -26,6 +26,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className = "", type = "text", label, error, helperText, id, leading, ...props }, ref) => {
     const generatedId = React.useId();
     const inputId = id || generatedId;
+    const isPassword = type === "password";
+    const [showPassword, setShowPassword] = React.useState(false);
+    const resolvedType = isPassword ? (showPassword ? "text" : "password") : type;
 
     return (
       <div className="w-full flex flex-col gap-1.5 text-left">
@@ -42,12 +45,24 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           )}
           <input
             id={inputId}
-            type={type}
+            type={resolvedType}
             ref={ref}
             aria-invalid={error ? true : undefined}
-            className={`h-12 ${leading ? "pl-11" : "pl-4"} pr-4 ${fieldBaseClass} ${fieldStateClass(error)} ${className}`}
+            className={`h-12 ${leading ? "pl-11" : "pl-4"} ${isPassword ? "pr-11" : "pr-4"} ${fieldBaseClass} ${fieldStateClass(error)} ${className}`}
             {...props}
           />
+          {isPassword && (
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+              tabIndex={-1}
+              className="absolute right-2.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-xl text-faint transition-colors hover:bg-lilac hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+            </button>
+          )}
         </div>
         {error && <p className="text-xs font-semibold text-danger">{error}</p>}
         {!error && helperText && (

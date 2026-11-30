@@ -19,9 +19,9 @@ export default async function ResidentLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await getServerUser();
+  const user = await getServerUser('resident');
   if (!user || user.role !== 'resident') {
     redirect('/resident/login');
   }
-  return <ResidentShell>{children}</ResidentShell>;
+  return <ResidentShell slot={user.slot}>{children}</ResidentShell>;
 }

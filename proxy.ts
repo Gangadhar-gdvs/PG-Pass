@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { SESSION_COOKIE_NAME } from './lib/constants/limits';
+import {
+  PANEL_SLOTS,
+  PANEL_SLOT_QUERY_PARAM,
+  getPanelCookieNames,
+  parsePanelSlot,
+} from './lib/constants/limits';
 import { buildCsp } from './lib/server/security/csp';
 import crypto from 'crypto';
 
@@ -58,7 +63,15 @@ function hostOf(request: NextRequest): string {
 
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const requestedSlot =
+    parsePanelSlot(request.nextUrl.searchParams.get(PANEL_SLOT_QUERY_PARAM)) ??
+    parsePanelSlot(request.headers.get('x-pgpass-slot'));
+  const sessionCookie =
+    requestedSlot !== null
+      ? request.cookies.get(getPanelCookieNames('owner', requestedSlot).session)?.value
+      : PANEL_SLOTS.map((slot) => request.cookies.get(getPanelCookieNames('owner', slot).session)?.value).find(
+          Boolean
+        );
   const host = hostOf(request);
   const isAdminHost = ADMIN_HOST !== '' && host === ADMIN_HOST;
 
@@ -127,7 +140,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return withSecurity(request, NextResponse.next());
+  return withSecurity(request, NextResponse.next(), requestedSlot);
 }
 
 /**
@@ -137,7 +150,11 @@ export function proxy(request: NextRequest) {
  * request headers so RSC can read `x-nonce`; redirects/rewrites just get the
  * response header.
  */
-function withSecurity(request: NextRequest, response: NextResponse): NextResponse {
+function withSecurity(
+  request: NextRequest,
+  response: NextResponse,
+  requestedSlot?: number | null
+): NextResponse {
   const nonce = crypto.randomBytes(16).toString('base64');
   const cspHeader = buildCsp(nonce);
 
@@ -161,6 +178,9 @@ function withSecurity(request: NextRequest, response: NextResponse): NextRespons
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
+  if (requestedSlot !== null && requestedSlot !== undefined) {
+    requestHeaders.set('x-pgpass-slot', String(requestedSlot));
+  }
   requestHeaders.set(cspHeaderName, cspHeader);
   const res = NextResponse.next({ request: { headers: requestHeaders } });
   res.headers.set(cspHeaderName, cspHeader);

@@ -45,14 +45,14 @@ export function GlobalHeader({
 
   return (
     <header
-      className={`sticky top-0 z-30 transition-colors duration-200 ${
+      className={`sticky top-0 z-30 transition-all duration-200 ${
         scrolled
-          ? 'border-b border-[#EEE8FD] bg-white/90 backdrop-blur shadow-[0_10px_30px_-14px_rgba(70,40,160,0.30)]'
+          ? 'border-b border-white/80 bg-white/80 backdrop-blur-md shadow-[0_10px_28px_-16px_rgba(70,40,160,0.28)]'
           : 'border-b border-transparent bg-transparent shadow-none'
       }`}
       style={{ paddingTop: 'env(safe-area-inset-top)' }}
     >
-      <div className={`mx-auto flex w-full items-center justify-between gap-3 px-4 py-2.5 sm:px-6 ${maxWidth}`}>
+      <div className={`mx-auto flex w-full items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8 ${maxWidth}`}>
         {page ? (
           // Inner page: show the page's icon + title (replaces the logo).
           <div className="flex min-w-0 items-center gap-2.5">

@@ -505,6 +505,35 @@ input[type="date"], input[type="month"], input[type="time"], input[type="datetim
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
+/* Sleek theme-matched sidebar scrollbar — rendered only when nav overflows */
+.overflow-y-auto.sidebar-scroll {
+  /* Keep `auto` in Chromium so ::-webkit-scrollbar styles apply and stay visible when overflowing */
+  scrollbar-width: auto;
+  -ms-overflow-style: auto;
+}
+@supports (-moz-appearance: none) {
+  .overflow-y-auto.sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(123, 63, 242, 0.42) transparent;
+  }
+}
+.overflow-y-auto.sidebar-scroll::-webkit-scrollbar {
+  display: block;
+  width: 5px;
+}
+.overflow-y-auto.sidebar-scroll::-webkit-scrollbar-track {
+  background: rgba(233, 227, 251, 0.35);
+  border-radius: 9999px;
+  margin-block: 4px;
+}
+.overflow-y-auto.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(160, 102, 255, 0.55), rgba(123, 63, 242, 0.50));
+  border-radius: 9999px;
+}
+.overflow-y-auto.sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(160, 102, 255, 0.85), rgba(123, 63, 242, 0.80));
+}
+
 /* ==========================================================================
    Universal cursor system — every interactive element shows the right cursor.
    ========================================================================== */

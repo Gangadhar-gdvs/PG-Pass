@@ -3,7 +3,12 @@ import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { adminAuth } from '@/lib/server/firebase-admin';
 import { verifyPortalSession } from '@/lib/server/security/portalAuth';
 import { photosService } from '@/lib/server/services/photos.service';
-import { SESSION_COOKIE_NAME } from '@/lib/constants/limits';
+import { PANEL_SLOT_QUERY_PARAM, parseAuthPanel } from '@/lib/constants/limits';
+import {
+  resolvePanelOrder,
+  resolveRequestedSlot,
+  pickSessionCookie,
+} from '@/lib/server/auth/panelCookies';
 
 export const GET = withErrorHandler(
   async (
@@ -19,7 +24,22 @@ export const GET = withErrorHandler(
     let callerRole: string;
     let callerOwnerId: string | undefined;
 
-    const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+    const headerPanel = req.headers.get('x-pgpass-panel');
+    const referer = req.headers.get('referer');
+    const panelOrder = resolvePanelOrder({
+      headerPanel,
+      referer,
+    });
+    const requestedSlot = resolveRequestedSlot({
+      headerSlot: req.headers.get('x-pgpass-slot'),
+      querySlot: req.nextUrl.searchParams.get(PANEL_SLOT_QUERY_PARAM),
+      referer,
+    });
+    const sessionCookie = pickSessionCookie(req.cookies, panelOrder, {
+      requestedSlot,
+      strictSlotOnPanel:
+        requestedSlot !== null ? parseAuthPanel(headerPanel) ?? panelOrder[0] : null,
+    })?.sessionCookie;
 
     if (sessionCookie) {
       let decoded;

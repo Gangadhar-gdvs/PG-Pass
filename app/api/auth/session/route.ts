@@ -4,10 +4,25 @@ import { adminAuth, adminDb } from '@/lib/server/firebase-admin';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
 import {
+  AuthPanel,
+  PANEL_SLOTS,
+  PANEL_SLOT_QUERY_PARAM,
+  PanelSlot,
   SESSION_COOKIE_NAME,
   SESSION_ID_COOKIE_NAME,
   SESSION_MAX_AGE_DAYS,
+  encodeSlotsIndicator,
+  getPanelCookieNames,
+  getSlotsIndicatorCookieName,
+  panelForRole,
+  parsePanelSlot,
 } from '@/lib/constants/limits';
+import {
+  listPresentSlots,
+  resolvePanelForLogout,
+  resolveRequestedSlot,
+  resolveSlotForLogout,
+} from '@/lib/server/auth/panelCookies';
 import {
   getActiveSessionId,
   setActiveSession,
@@ -32,7 +47,13 @@ type Role = 'owner' | 'staff' | 'admin' | 'tenant' | 'resident';
 //                    logs itself out instead of silently reclaiming the session.
 // The handler itself; wrapped below with a mode-specific rate limit.
 const postSession = async (req: NextRequest) => {
-      let body: { idToken?: string; mode?: 'login' | 'refresh'; takeover?: boolean; device?: string };
+      let body: {
+        idToken?: string;
+        mode?: 'login' | 'refresh';
+        takeover?: boolean;
+        device?: string;
+        slot?: number | string;
+      };
       try {
         body = await req.json();
       } catch {
@@ -64,7 +85,76 @@ const postSession = async (req: NextRequest) => {
 
       const uid = decodedToken.uid;
       const role: Role = decodedToken.admin ? 'admin' : ((decodedToken.role as Role) || 'owner');
-      const existingSid = req.cookies.get(SESSION_ID_COOKIE_NAME)?.value;
+      const panel: AuthPanel = panelForRole(role);
+      const requestedSlot =
+        parsePanelSlot(body.slot) ??
+        resolveRequestedSlot({
+          headerSlot: req.headers.get('x-pgpass-slot'),
+          querySlot: req.nextUrl.searchParams.get(PANEL_SLOT_QUERY_PARAM),
+          referer: req.headers.get('referer'),
+        });
+
+      // Inspect existing cookies across slots `0..3` for this panel so we can
+      // preserve every other signed-in account in its own slot without ever
+      // overwriting another account on the same browser.
+      const activeSlotMap = new Map<PanelSlot, { uid: string }>();
+      let uidSlot: PanelSlot | null = null;
+      let freeSlot: PanelSlot | null = null;
+
+      await Promise.all(
+        PANEL_SLOTS.map(async (slot) => {
+          const rawCookie = req.cookies.get(getPanelCookieNames(panel, slot).session)?.value;
+          if (!rawCookie) return;
+          try {
+            const claims = await adminAuth.verifySessionCookie(rawCookie, false);
+            activeSlotMap.set(slot, { uid: claims.uid });
+          } catch {
+            // Expired/corrupt cookie counts as a free slot.
+          }
+        })
+      );
+
+      for (const slot of PANEL_SLOTS) {
+        const entry = activeSlotMap.get(slot);
+        if (!entry && freeSlot === null) freeSlot = slot;
+        if (entry?.uid === uid && uidSlot === null) uidSlot = slot;
+      }
+
+      let assignedSlot: PanelSlot;
+      if (mode === 'refresh') {
+        if (requestedSlot !== null) {
+          const currentHolder = activeSlotMap.get(requestedSlot);
+          if (currentHolder && currentHolder.uid !== uid) {
+            throw new AppError(
+              409,
+              'This tab session no longer matches the signed-in account',
+              'SESSION_SUPERSEDED'
+            );
+          }
+          assignedSlot = requestedSlot;
+        } else if (uidSlot !== null) {
+          assignedSlot = uidSlot;
+        } else {
+          throw new AppError(409, 'No active session to refresh', 'SESSION_SUPERSEDED');
+        }
+      } else {
+        if (uidSlot !== null) {
+          assignedSlot = uidSlot;
+        } else if (requestedSlot !== null && !activeSlotMap.has(requestedSlot)) {
+          assignedSlot = requestedSlot;
+        } else if (freeSlot !== null) {
+          assignedSlot = freeSlot;
+        } else {
+          throw new AppError(
+            409,
+            'Up to 4 accounts can stay signed in at once in this browser. Please sign out one account first.',
+            'MAX_BROWSER_ACCOUNTS'
+          );
+        }
+      }
+
+      const cookieNames = getPanelCookieNames(panel, assignedSlot);
+      const existingSid = req.cookies.get(cookieNames.sid)?.value;
       const expiresInMs = SESSION_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
 
       // 3 + 4 + 6. The owner account-status read, the active-session lookup, and
@@ -92,12 +182,15 @@ const postSession = async (req: NextRequest) => {
         // must never MINT a new session. A refresh with no existing session-id
         // cookie is not a legitimate active device (e.g. a second tab racing the
         // login tab) — reject it so it can't clobber the real login's sid.
-        if (!existingSid) {
-          throw new AppError(409, 'No active session to refresh', 'SESSION_SUPERSEDED');
-        }
-        const current = await isSessionCurrent(role, uid, existingSid);
-        if (!current) {
-          throw new AppError(409, 'This session was signed out on another device', 'SESSION_SUPERSEDED');
+        // Admins are exempt from single-active-session tracking.
+        if (role !== 'admin') {
+          if (!existingSid) {
+            throw new AppError(409, 'No active session to refresh', 'SESSION_SUPERSEDED');
+          }
+          const current = await isSessionCurrent(role, uid, existingSid);
+          if (!current) {
+            throw new AppError(409, 'This session was signed out on another device', 'SESSION_SUPERSEDED');
+          }
         }
       } else {
         // Explicit login. If a DIFFERENT device already holds the session and
@@ -114,9 +207,10 @@ const postSession = async (req: NextRequest) => {
       }
 
       // 5. Decide this device's session id.
-      // - refresh: keep the existing (already-validated) id (guaranteed present).
+      // - refresh: keep the existing (already-validated) id (guaranteed present for tracked roles).
       // - login:   mint a fresh id (so the previous device is superseded).
-      const sessionId = mode === 'refresh' ? (existingSid as string) : randomUUID();
+      const sessionId =
+        mode === 'refresh' && existingSid ? existingSid : randomUUID();
 
       // 6. The session cookie was minted in the parallel batch above.
       if (!sessionCookie) {
@@ -128,7 +222,13 @@ const postSession = async (req: NextRequest) => {
         await setActiveSession(role, uid, sessionId, body.device);
       }
 
-      const response = NextResponse.json({ success: true, uid, role });
+      const response = NextResponse.json({
+        success: true,
+        uid,
+        role,
+        panel,
+        slot: assignedSlot,
+      });
 
       const maxAge = SESSION_MAX_AGE_DAYS * 24 * 60 * 60;
       const cookieBase = {
@@ -138,8 +238,49 @@ const postSession = async (req: NextRequest) => {
         path: '/',
         maxAge,
       };
-      response.cookies.set({ name: SESSION_COOKIE_NAME, value: sessionCookie, ...cookieBase });
-      response.cookies.set({ name: SESSION_ID_COOKIE_NAME, value: sessionId, ...cookieBase });
+      response.cookies.set({ name: cookieNames.session, value: sessionCookie, ...cookieBase });
+      response.cookies.set({ name: cookieNames.sid, value: sessionId, ...cookieBase });
+
+      const nextOccupied = new Set<PanelSlot>(activeSlotMap.keys());
+      nextOccupied.add(assignedSlot);
+      response.cookies.set({
+        name: getSlotsIndicatorCookieName(panel),
+        value: encodeSlotsIndicator(nextOccupied),
+        httpOnly: false,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge,
+      });
+
+      // Pre-fix cleanup: if an Admin or Resident signs in after previously holding
+      // a legacy shared `__session` cookie from before panel cookie isolation,
+      // clear that stale legacy cookie ONLY when it verified as the same panel.
+      if (panel !== 'owner') {
+        const legacyCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+        if (legacyCookie) {
+          try {
+            const legacyClaims = await adminAuth.verifySessionCookie(legacyCookie, false);
+            const legacyRole: Role = legacyClaims.admin
+              ? 'admin'
+              : ((legacyClaims.role as Role) || 'owner');
+            if (panelForRole(legacyRole) === panel) {
+              const clear = {
+                value: '',
+                maxAge: 0,
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax' as const,
+                path: '/',
+              };
+              response.cookies.set({ name: SESSION_COOKIE_NAME, ...clear });
+              response.cookies.set({ name: SESSION_ID_COOKIE_NAME, ...clear });
+            }
+          } catch {
+            // Ignore malformed legacy cookie; never risk clearing an owner session.
+          }
+        }
+      }
 
       return response;
 };
@@ -172,12 +313,24 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   return mode === 'login' ? loginLimited(req, undefined) : refreshLimited(req, undefined);
 });
 
-// DELETE: Sign out. Clears cookies on THIS device and, by revoking the active
-// session registration + Firebase refresh tokens, signs the account out of all
-// other devices too (Jio/Hotstar "log out everywhere").
+// DELETE: Sign out ONLY the calling account slot within the calling panel
+// (`owner`, `admin`, or `resident`). Leaves all other accounts in the same
+// panel (slots `0..3`) and all other panels untouched.
 export const DELETE = withErrorHandler(async (req: NextRequest) => {
-  // Best-effort: identify the user so we can revoke everywhere.
-  const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const targetPanel = resolvePanelForLogout({
+    queryPanel: req.nextUrl.searchParams.get('panel'),
+    headerPanel: req.headers.get('x-pgpass-panel'),
+    referer: req.headers.get('referer'),
+  });
+  const targetSlot = resolveSlotForLogout({
+    querySlot: req.nextUrl.searchParams.get('slot'),
+    headerSlot: req.headers.get('x-pgpass-slot'),
+    referer: req.headers.get('referer'),
+  });
+  const cookieNames = getPanelCookieNames(targetPanel, targetSlot);
+
+  // Best-effort: identify ONLY this slot's user so we revoke only their session.
+  const sessionCookie = req.cookies.get(cookieNames.session)?.value;
   if (sessionCookie) {
     try {
       const claims = await adminAuth.verifySessionCookie(sessionCookie, false);
@@ -189,7 +342,11 @@ export const DELETE = withErrorHandler(async (req: NextRequest) => {
     }
   }
 
-  const response = NextResponse.json({ success: true });
+  const response = NextResponse.json({
+    success: true,
+    panel: targetPanel,
+    slot: targetSlot,
+  });
   const clear = {
     value: '',
     maxAge: 0,
@@ -198,7 +355,57 @@ export const DELETE = withErrorHandler(async (req: NextRequest) => {
     sameSite: 'lax' as const,
     path: '/',
   };
-  response.cookies.set({ name: SESSION_COOKIE_NAME, ...clear });
-  response.cookies.set({ name: SESSION_ID_COOKIE_NAME, ...clear });
+  response.cookies.set({ name: cookieNames.session, ...clear });
+  response.cookies.set({ name: cookieNames.sid, ...clear });
+
+  const remainingSlots = listPresentSlots(req.cookies, targetPanel).filter(
+    (s) => s !== targetSlot
+  );
+  const indicatorName = getSlotsIndicatorCookieName(targetPanel);
+  if (remainingSlots.length === 0) {
+    response.cookies.set({
+      name: indicatorName,
+      value: '',
+      maxAge: 0,
+      httpOnly: false,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+  } else {
+    response.cookies.set({
+      name: indicatorName,
+      value: encodeSlotsIndicator(remainingSlots),
+      maxAge: SESSION_MAX_AGE_DAYS * 24 * 60 * 60,
+      httpOnly: false,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+  }
+
+  // Pre-fix cleanup: if logging out of admin/resident slot 0 and a legacy
+  // `__session` cookie is actually owned by that same panel, clear it too
+  // without affecting any owner session.
+  if (targetPanel !== 'owner' && targetSlot === 0) {
+    const legacyCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+    if (legacyCookie) {
+      try {
+        const legacyClaims = await adminAuth.verifySessionCookie(legacyCookie, false);
+        const legacyRole: Role = legacyClaims.admin
+          ? 'admin'
+          : ((legacyClaims.role as Role) || 'owner');
+        if (panelForRole(legacyRole) === targetPanel) {
+          await clearActiveSession(legacyRole, legacyClaims.uid);
+          await adminAuth.revokeRefreshTokens(legacyClaims.uid).catch(() => {});
+          response.cookies.set({ name: SESSION_COOKIE_NAME, ...clear });
+          response.cookies.set({ name: SESSION_ID_COOKIE_NAME, ...clear });
+        }
+      } catch {
+        // Ignore malformed legacy cookie.
+      }
+    }
+  }
+
   return response;
 });

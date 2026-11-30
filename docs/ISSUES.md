@@ -697,6 +697,10 @@ edges (no outside margin) with curved BOTTOM corners — exactly inverse to the 
   `tests/unit/ownerAvatar.test.ts` (7). Not exercised against real object storage locally (no MinIO/B2
   in this environment) — verify one upload on staging.
 
+- 🟢 **Cross-panel & same-panel multi-account session / logout isolation — FIXED.**
+  - **Cross-panel:** Separated Super Admin (`__pgp_admin_session`), Owner/Staff (`__session`), and Resident (`__pgp_resident_session`) cookie namespaces and Firebase client Auth instances (`getPanelAuth`), eliminating false `409 ACTIVE_SESSION_EXISTS` between panels and cross-panel logouts.
+  - **Same-panel multi-account (slots `0..3`):** Added per-panel multi-account slots (`getPanelCookieNames(panel, slot)`, `__pgp_slots_<panel>`, `lib/client/tabSession.ts` fetch interceptor + `?pgp_u=<slot>` F5 sync, `getPanelFirestore(panel, slot)` for `onSnapshot`, strict slot resolution in `withAuth`/`getServerUser`/`proxy.ts`, and `Sign in another admin` option in `/admin`). Up to 4 accounts per panel can stay signed in on the same browser concurrently; logging out one account revokes and clears only that `(panel, slot)`. Tests: `tests/unit/sessionPanelIsolation.test.ts`.
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a

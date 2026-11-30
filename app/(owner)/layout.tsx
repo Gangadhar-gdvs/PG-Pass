@@ -27,7 +27,7 @@ export default async function OwnerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await getServerUser();
+  const user = await getServerUser('owner');
 
   // Owners and staff operate the owner console; admins have their own /admin.
   if (!user || (user.role !== 'owner' && user.role !== 'staff')) {
@@ -36,6 +36,7 @@ export default async function OwnerLayout({
 
   const session = {
     uid: user.uid,
+    slot: user.slot,
     role: user.role,
     ownerId: user.ownerId || user.uid,
     email: user.email,

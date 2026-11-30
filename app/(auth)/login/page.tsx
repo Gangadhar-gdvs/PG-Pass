@@ -9,9 +9,18 @@ import {
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { getPanelAuth, getStagingLoginAuth } from '@/lib/firebase';
+import { PanelSlot, panelForRole } from '@/lib/constants/limits';
+import {
+  installPanelFetchInterceptor,
+  pickNextFreeSlot,
+  setTabSlot,
+  withSlotParam,
+} from '@/lib/client/tabSession';
 import { reportClientError } from '@/lib/client/logger';
 import { errorMessage, apiErrorMessage } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -19,6 +28,8 @@ import { Input } from '@/components/ui/input';
 import { InfoBanner } from '@/components/ui/dashboard-kit';
 import { AuthShell, AuthLoader } from '@/components/brand/AuthShell';
 import { Icon3D } from '@/components/brand/Icon3D';
+import { PasswordStrength } from '@/components/auth/PasswordStrength';
+import { validateEmail, validatePassword } from '@/lib/security';
 import toast from 'react-hot-toast';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 
@@ -55,10 +66,20 @@ function LoginFormContent() {
   const [redirecting, setRedirecting] = useState(false);
   const [askConfirm, confirmDialogEl] = useConfirm();
 
+  React.useEffect(() => {
+    installPanelFetchInterceptor();
+  }, []);
+
   // Exchange Firebase ID token for httpOnly session cookie. Runs only AFTER
   // Firebase has verified the user's credentials, so the "log out other device"
   // prompt is shown exclusively to an authenticated user — never before.
-  const establishSession = async (user: User, takeover = false) => {
+  const establishSession = async (
+    user: User,
+    authInstance: Auth,
+    loginSlot: PanelSlot | null,
+    takeover = false,
+    emailCreds?: { email: string; password: string }
+  ) => {
     const idToken = await user.getIdToken();
     const res = await fetch('/api/auth/session', {
       method: 'POST',
@@ -67,6 +88,7 @@ function LoginFormContent() {
         idToken,
         mode: 'login',
         takeover,
+        slot: loginSlot ?? undefined,
         device: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
       }),
     });
@@ -83,24 +105,41 @@ function LoginFormContent() {
           tone: 'default',
         });
         if (!proceed) {
-          // User chose to stay logged out here; the other device remains active.
+          // User chose to stay logged out here; other devices & slots stay active.
+          await signOut(authInstance).catch(() => {});
           throw new SessionError('Sign-in cancelled — the other device is still active.');
         }
-        return establishSession(user, true); // retry, taking over the session
+        return establishSession(user, authInstance, loginSlot, true, emailCreds);
       }
     }
 
     if (!res.ok) {
       const data = await res.json().catch(() => null);
+      await signOut(authInstance).catch(() => {});
       throw new SessionError(apiErrorMessage(data, 'We could not start your session. Please try again.'));
     }
 
-    // Route by the server-verified role, NOT by `from`. The owner login is a
-    // shared entry point, so an admin or resident who signs in here must be sent
-    // to their own console instead of defaulting into the owner dashboard.
+    // Route by the server-verified role + assigned slot, keeping every other
+    // already-signed-in account on this browser untouched.
     const data = await res.json().catch(() => ({}));
     const role: string = data.role || 'owner';
+    const targetPanel = panelForRole(role);
+    const assignedSlot: PanelSlot =
+      typeof data.slot === 'number' ? (data.slot as PanelSlot) : (loginSlot ?? 0);
 
+    const targetAuth = getPanelAuth(targetPanel, assignedSlot);
+    if (targetAuth !== authInstance) {
+      if (targetAuth.currentUser?.uid !== user.uid && emailCreds) {
+        await signInWithEmailAndPassword(
+          targetAuth,
+          emailCreds.email,
+          emailCreds.password
+        ).catch(() => {});
+      }
+      await signOut(authInstance).catch(() => {});
+    }
+
+    setTabSlot(targetPanel, assignedSlot);
     toast.success('Signed in successfully');
 
     // Show the full-screen loader NOW — the destination is a server-rendered
@@ -118,16 +157,21 @@ function LoginFormContent() {
       // destination leak through `from`.
       dest = from.startsWith('/admin') ? '/dashboard' : from;
     }
-    router.replace(dest);
+    router.replace(withSlotParam(dest, assignedSlot));
   };
 
   const handleGoogleSignIn = async () => {
     setError('');
     setGoogleLoading(true);
     try {
+      const candidateSlot = pickNextFreeSlot('owner');
+      const authInstance =
+        candidateSlot !== null
+          ? getPanelAuth('owner', candidateSlot)
+          : getStagingLoginAuth();
       const provider = new GoogleAuthProvider();
-      const userCredential = await signInWithPopup(auth, provider);
-      await establishSession(userCredential.user);
+      const userCredential = await signInWithPopup(authInstance, provider);
+      await establishSession(userCredential.user, authInstance, candidateSlot);
     } catch (err: unknown) {
       console.error('Google sign-in error:', err);
       const code = authErrorCode(err);
@@ -162,24 +206,37 @@ function LoginFormContent() {
     e.preventDefault();
     setError('');
 
-    if (!email || !email.includes('@')) {
-      setError('Please enter a valid email address');
+    const ev = validateEmail(email);
+    if (!ev.valid) {
+      setError(ev.error || 'Please enter a valid email address');
       return;
     }
-    if (!password || password.length < 6) {
-      setError('Password must be at least 6 characters');
+    const pw = validatePassword(password, authMode);
+    if (!pw.valid) {
+      setError(pw.error || 'Please enter a valid password');
       return;
     }
 
     setLoading(true);
     try {
+      const candidateSlot = pickNextFreeSlot('owner');
+      const authInstance =
+        candidateSlot !== null
+          ? getPanelAuth('owner', candidateSlot)
+          : getStagingLoginAuth();
       let userCredential;
       if (authMode === 'signin') {
-        userCredential = await signInWithEmailAndPassword(auth, email, password);
+        userCredential = await signInWithEmailAndPassword(authInstance, ev.cleaned, password);
       } else {
-        userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        userCredential = await createUserWithEmailAndPassword(authInstance, ev.cleaned, password);
       }
-      await establishSession(userCredential.user);
+      await establishSession(
+        userCredential.user,
+        authInstance,
+        candidateSlot,
+        false,
+        authMode === 'signin' ? { email: ev.cleaned, password } : undefined
+      );
     } catch (err: unknown) {
       console.error('Email auth error:', err);
       const code = authErrorCode(err);
@@ -202,6 +259,8 @@ function LoginFormContent() {
         msg = 'Invalid email or password. Please try again.';
       } else if (code === 'auth/email-already-in-use') {
         msg = 'An account with this email already exists. Please sign in instead.';
+      } else if (code === 'auth/weak-password') {
+        msg = 'Please choose a stronger password (8+ chars with uppercase, lowercase, number, and symbol).';
       } else if (code === 'auth/network-request-failed') {
         msg = 'Network connection error. Please check your internet connection.';
       } else if (err instanceof SessionError) {
@@ -224,10 +283,10 @@ function LoginFormContent() {
       highlight="Made Easy!"
       description="Manage rooms, beds, residents, rent and maintenance — with rent paid straight to your bank over UPI."
       bullets={['Zero-fee direct UPI rent settlement', 'PIN-protected resident pass links', 'Anti-fraud UTR deduplication']}
-      illustration="hero-landing"
+      illustration="hero-admin-wide"
       footnote="Secure httpOnly session cookies"
     >
-      <div className="space-y-3.5 sm:space-y-5">
+      <div className="space-y-3">
         {isExpired && (
           <InfoBanner tone="warning" title="Session expired" description="Your session has expired. Please sign in to continue." />
         )}
@@ -248,7 +307,7 @@ function LoginFormContent() {
         )}
 
         <div>
-          <h2 className="text-[24px] font-extrabold tracking-[-0.025em] text-ink">
+          <h2 className="text-[22px] sm:text-[23px] font-extrabold tracking-[-0.025em] text-ink">
             {authMode === 'signin' ? (
               <>
                 Welcome <span className="text-gradient">back</span>
@@ -259,7 +318,7 @@ function LoginFormContent() {
               </>
             )}
           </h2>
-          <p className="mt-1 hidden sm:block text-[13px] font-medium text-muted">
+          <p className="mt-0.5 hidden sm:block text-[12.5px] font-medium text-muted">
             Sign in with Google or your email to access your PG dashboard.
           </p>
         </div>
@@ -269,7 +328,7 @@ function LoginFormContent() {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={googleLoading || loading}
-          className="btn-soft w-full !h-12 gap-2.5 text-sm disabled:opacity-60"
+          className="btn-soft w-full !h-11 gap-2.5 text-sm disabled:opacity-60"
         >
           <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -306,7 +365,7 @@ function LoginFormContent() {
         )}
 
         {/* Fallback: Email & Password */}
-        <form onSubmit={handleEmailAuth} className="space-y-3 sm:space-y-4">
+        <form onSubmit={handleEmailAuth} noValidate className="space-y-2.5 sm:space-y-3">
           <Input
             type="email"
             label="Email address"
@@ -315,21 +374,28 @@ function LoginFormContent() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={loading || googleLoading}
+            autoComplete="email"
+            className="!h-11"
             required
           />
 
-          <Input
-            type="password"
-            label="Password"
-            placeholder="••••••••"
-            leading={<Lock />}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={loading || googleLoading}
-            required
-          />
+          <div className="space-y-1">
+            <Input
+              type="password"
+              label="Password"
+              placeholder={authMode === 'signup' ? 'Create a strong password' : '••••••••'}
+              leading={<Lock />}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={loading || googleLoading}
+              autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+              className="!h-11"
+              required
+            />
+            {authMode === 'signup' && <PasswordStrength password={password} />}
+          </div>
 
-          <Button type="submit" size="full" loading={loading} variant="solid" className="!h-12 text-[15px]">
+          <Button type="submit" size="full" loading={loading} variant="solid" className="!h-11 text-[14.5px]">
             {authMode === 'signin' ? 'Sign In' : 'Create Account'}
             {!loading && <ArrowRight className="h-4 w-4" />}
           </Button>

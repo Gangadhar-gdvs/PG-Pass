@@ -2,26 +2,36 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { getPanelAuth } from '@/lib/firebase';
 import { clearLocalData } from '@/lib/client/localData';
-import { IDLE_TIMEOUT_MINUTES, IDLE_WARNING_SECONDS } from '@/lib/constants/limits';
+import { clearTabSlot, getTabSlot } from '@/lib/client/tabSession';
+import {
+  IDLE_TIMEOUT_MINUTES,
+  IDLE_WARNING_SECONDS,
+  PanelSlot,
+  panelForRole,
+} from '@/lib/constants/limits';
 import { Icon3D } from '@/components/brand/Icon3D';
 
 /**
  * Idle auto-logout. After `IDLE_TIMEOUT_MINUTES[role]` of no user activity, the
  * session is ended for safety (privileged roles time out sooner). A warning with
  * a "Stay signed in" button appears `IDLE_WARNING_SECONDS` before logout so the
- * user doesn't lose work. On logout: server session cleared, Firebase signed
- * out, and all app-owned LOCAL storage wiped (never DB/server data).
+ * user doesn't lose work. On logout: ONLY this panel + slot's server session,
+ * Firebase Auth, and local cache are cleared.
  *
  * Activity = pointer/keyboard/scroll/touch/visibility. The timer resets on any.
  */
 export function IdleLogout({
   role,
   redirectTo,
+  slot,
+  ownerId,
 }: {
   role: string;
   redirectTo: string;
+  slot?: PanelSlot;
+  ownerId?: string;
 }) {
   const timeoutMs = (IDLE_TIMEOUT_MINUTES[role] ?? 30) * 60_000;
   const warnMs = IDLE_WARNING_SECONDS * 1000;
@@ -33,19 +43,29 @@ export function IdleLogout({
   const countdown = useRef<ReturnType<typeof setInterval> | null>(null);
   const loggingOut = useRef(false);
 
+  const panel = panelForRole(role);
+
   const doLogout = useCallback(async () => {
     if (loggingOut.current) return;
     loggingOut.current = true;
+    const activeSlot: PanelSlot = slot ?? getTabSlot(panel) ?? 0;
     try {
-      await fetch('/api/auth/session', { method: 'DELETE' }).catch(() => {});
-      await signOut(auth).catch(() => {});
+      await fetch(`/api/auth/session?panel=${panel}&slot=${activeSlot}`, {
+        method: 'DELETE',
+        headers: {
+          'X-PGPass-Panel': panel,
+          'X-PGPass-Slot': String(activeSlot),
+        },
+      }).catch(() => {});
+      await signOut(getPanelAuth(panel, activeSlot)).catch(() => {});
     } finally {
-      clearLocalData();
+      clearLocalData(panel, { slot: activeSlot, ownerId });
+      clearTabSlot(panel);
       if (typeof window !== 'undefined') {
         window.location.href = new URL(`${redirectTo}?idle=1`, window.location.origin).href;
       }
     }
-  }, [redirectTo]);
+  }, [panel, slot, ownerId, redirectTo]);
 
   const clearTimers = () => {
     if (warnTimer.current) clearTimeout(warnTimer.current);

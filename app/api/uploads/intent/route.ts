@@ -5,7 +5,12 @@ import { adminAuth } from '@/lib/server/firebase-admin';
 import { verifyPortalSession } from '@/lib/server/security/portalAuth';
 import { photosService } from '@/lib/server/services/photos.service';
 import { PhotoType, PHOTO_TYPE } from '@/lib/constants/status';
-import { SESSION_COOKIE_NAME } from '@/lib/constants/limits';
+import { PANEL_SLOT_QUERY_PARAM, parseAuthPanel } from '@/lib/constants/limits';
+import {
+  resolvePanelOrder,
+  resolveRequestedSlot,
+  pickSessionCookie,
+} from '@/lib/server/auth/panelCookies';
 
 export const POST = withErrorHandler(
   withRateLimit(
@@ -41,7 +46,23 @@ export const POST = withErrorHandler(
       let ownerId: string;
       let uploadedBy: string;
 
-      const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+      const headerPanel = req.headers.get('x-pgpass-panel');
+      const referer = req.headers.get('referer');
+      const panelOrder = resolvePanelOrder({
+        roles: ['owner', 'staff', 'admin'],
+        headerPanel,
+        referer,
+      });
+      const requestedSlot = resolveRequestedSlot({
+        headerSlot: req.headers.get('x-pgpass-slot'),
+        querySlot: req.nextUrl.searchParams.get(PANEL_SLOT_QUERY_PARAM),
+        referer,
+      });
+      const sessionCookie = pickSessionCookie(req.cookies, panelOrder, {
+        requestedSlot,
+        strictSlotOnPanel:
+          requestedSlot !== null ? parseAuthPanel(headerPanel) ?? panelOrder[0] : null,
+      })?.sessionCookie;
 
       if (sessionCookie) {
         // Authenticated owner / staff flow

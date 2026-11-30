@@ -14,6 +14,8 @@ export interface OwnerSession {
   role: 'owner' | 'staff' | 'admin' | 'tenant';
   /** The PG account this user operates under — equals uid for owners. */
   ownerId: string;
+  /** Per-browser account slot (`0..3`) backing this Owner session. */
+  slot?: 0 | 1 | 2 | 3;
   email?: string;
   phoneNumber?: string;
   /** Staff only: granted permissions (menus hide what they can't open). */
@@ -40,17 +42,21 @@ export function OwnerSessionProvider({
   value: OwnerSession;
   children: React.ReactNode;
 }) {
+  const storageKey = `${STORAGE_KEY}_${value.ownerId}`;
   const [properties, setProperties] = useState<PropertyLite[]>([]);
   const [selectedPropertyId, setSelectedPropertyIdState] = useState<string>(value.ownerId);
 
-  const setSelectedPropertyId = useCallback((id: string) => {
-    setSelectedPropertyIdState(id);
-    try {
-      localStorage.setItem(STORAGE_KEY, id);
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  const setSelectedPropertyId = useCallback(
+    (id: string) => {
+      setSelectedPropertyIdState(id);
+      try {
+        localStorage.setItem(storageKey, id);
+      } catch {
+        /* ignore */
+      }
+    },
+    [storageKey]
+  );
 
   const reloadProperties = useCallback(async () => {
     try {
@@ -66,7 +72,7 @@ export function OwnerSessionProvider({
       // Restore the previously selected property if it still exists.
       let stored: string | null = null;
       try {
-        stored = localStorage.getItem(STORAGE_KEY);
+        stored = localStorage.getItem(storageKey) ?? (value.slot === 0 ? localStorage.getItem(STORAGE_KEY) : null);
       } catch {
         /* ignore */
       }

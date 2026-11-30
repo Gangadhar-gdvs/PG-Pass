@@ -1,6 +1,11 @@
 'use client';
 
 import { readApiError } from '@/lib/utils';
+import {
+  currentClientPanel,
+  getTabSlot,
+  installPanelFetchInterceptor,
+} from '@/lib/client/tabSession';
 
 /**
  * Single client-side API layer ("middle layer" / interceptor) for every
@@ -47,10 +52,15 @@ export function addResponseInterceptor(fn: ResponseInterceptor): () => void {
 }
 
 async function request<T>(method: string, url: string, body?: unknown, init?: RequestInit): Promise<T> {
+  installPanelFetchInterceptor();
+  const panel = currentClientPanel();
+  const slot = getTabSlot(panel);
   const res = await fetch(url, {
     method,
     ...init,
     headers: {
+      'X-PGPass-Panel': panel,
+      ...(slot !== null ? { 'X-PGPass-Slot': String(slot) } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(init?.headers || {}),
     },

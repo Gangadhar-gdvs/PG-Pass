@@ -2,7 +2,12 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '../firebase-admin';
 import { AppError, RouteHandler, RouteContext } from './withErrorHandler';
-import { SESSION_COOKIE_NAME, SESSION_ID_COOKIE_NAME } from '@/lib/constants/limits';
+import { PANEL_SLOT_QUERY_PARAM, parseAuthPanel } from '@/lib/constants/limits';
+import {
+  resolvePanelOrder,
+  resolveRequestedSlot,
+  pickSessionCookie,
+} from '../auth/panelCookies';
 import { isSessionCurrent } from '../auth/sessionRegistry';
 import { staffHasPermission, getStaffPermissions, pgFeatureEnabled, getAdminEntitlements, adminHasPermission } from '../auth/entitlements';
 import { StaffPermission, PgFeature, AdminPermission, AdminRole, ADMIN_PERMISSIONS } from '@/lib/constants/permissions';
@@ -71,8 +76,29 @@ export function withAuth<C extends RouteContext = RouteContext>(
   options: WithAuthOptions = {}
 ): RouteHandler {
   return async (req: NextRequest, ctx: RouteContext = {}) => {
-    // 1. Extract session cookie
-    const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+    // 1. Extract panel-scoped session cookie (prioritizing the route's panel
+    //    or caller panel header so Admin / Owner / Resident cookies coexist
+    //    without colliding, while still checking other panels so wrong-role
+    //    calls fail with 403 rather than 401).
+    const headerPanel = req.headers.get('x-pgpass-panel');
+    const referer = req.headers.get('referer');
+    const panelOrder = resolvePanelOrder({
+      roles: options.roles,
+      headerPanel,
+      referer,
+    });
+    const requestedSlot = resolveRequestedSlot({
+      headerSlot: req.headers.get('x-pgpass-slot'),
+      querySlot: req.nextUrl.searchParams.get(PANEL_SLOT_QUERY_PARAM),
+      referer,
+    });
+    const strictSlotOnPanel =
+      requestedSlot !== null ? parseAuthPanel(headerPanel) ?? panelOrder[0] : null;
+    const picked = pickSessionCookie(req.cookies, panelOrder, {
+      requestedSlot,
+      strictSlotOnPanel,
+    });
+    const sessionCookie = picked?.sessionCookie;
 
     if (!sessionCookie) {
       throw new AppError(401, 'Authentication required: missing session cookie');
@@ -119,7 +145,7 @@ export function withAuth<C extends RouteContext = RouteContext>(
     // costly, and this roughly halves the per-request auth latency.
     // (Admins are exempt from both.)
     if (!isAdmin) {
-      const sid = req.cookies.get(SESSION_ID_COOKIE_NAME)?.value;
+      const sid = picked?.sidCookie;
 
       const statusCheck = (async () => {
         if (role === 'owner') {

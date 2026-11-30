@@ -1,4 +1,5 @@
-import { db } from './firebase';
+import { getPanelFirestore } from './firebase';
+import { currentClientPanel, getTabSlot } from './client/tabSession';
 import {
   collection,
   query,
@@ -36,6 +37,19 @@ const isFirebaseConfigured = () => config.firebase.isConfigured();
 
 const noop = () => {};
 
+function ownerDb() {
+  return getPanelFirestore('owner', getTabSlot('owner') ?? 0);
+}
+
+function adminDb() {
+  return getPanelFirestore('admin', getTabSlot('admin') ?? 0);
+}
+
+function supportDb() {
+  const panel = currentClientPanel() === 'admin' ? 'admin' : 'owner';
+  return getPanelFirestore(panel, getTabSlot(panel) ?? 0);
+}
+
 // ---------------- BEDS (owner-scoped real-time read) ----------------
 // `propertyId` optionally narrows to a single property; when omitted the view is
 // owner-wide (unchanged legacy behavior for single-PG owners).
@@ -53,7 +67,7 @@ export function subscribeToOwnerBeds(
   const constraints: QueryConstraint[] = [where('ownerId', '==', ownerId)];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
   constraints.push(limit(100)); // conforms to firestore.rules boundedList (<=100)
-  const q = query(collection(db, 'beds'), ...constraints);
+  const q = query(collection(ownerDb(), 'beds'), ...constraints);
 
   return onSnapshot(
     q,
@@ -94,7 +108,7 @@ export function subscribeToOwnerTenants(
   ];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
   constraints.push(limit(100));
-  const q = query(collection(db, 'tenants'), ...constraints);
+  const q = query(collection(ownerDb(), 'tenants'), ...constraints);
 
   return onSnapshot(
     q,
@@ -128,7 +142,7 @@ export function subscribeToOwnerRentRecords(
   ];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
   constraints.push(limit(100));
-  const q = query(collection(db, 'rent_records'), ...constraints);
+  const q = query(collection(ownerDb(), 'rent_records'), ...constraints);
 
   return onSnapshot(
     q,
@@ -151,7 +165,7 @@ export function subscribeToSupportMessages(
     return noop;
   }
   const q = query(
-    collection(db, 'support_threads', ownerId, 'messages'),
+    collection(supportDb(), 'support_threads', ownerId, 'messages'),
     orderBy('createdAt', 'asc'),
     limit(100)
   );
@@ -175,7 +189,7 @@ export function subscribeToSupportThreads(
     return noop;
   }
   const q = query(
-    collection(db, 'support_threads'),
+    collection(adminDb(), 'support_threads'),
     orderBy('lastAt', 'desc'),
     limit(100)
   );

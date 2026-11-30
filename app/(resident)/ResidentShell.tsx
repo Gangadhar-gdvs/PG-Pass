@@ -4,6 +4,14 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  getTabSlot,
+  installPanelFetchInterceptor,
+  setTabSlot,
+  syncSlotQueryParam,
+  withSlotParam,
+} from '@/lib/client/tabSession';
+import type { PanelSlot } from '@/lib/constants/limits';
 import { useSessionExpiryRedirect } from '@/hooks/useSessionExpiryRedirect';
 import { BottomTabBar } from '@/components/ui/bottom-tab-bar';
 import { IdleLogout } from '@/components/auth/IdleLogout';
@@ -15,8 +23,14 @@ import { PageHeaderProvider } from '@/components/layout/PageHeaderContext';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Home, Search, LogOut, Compass } from 'lucide-react';
 
-export function ResidentShell({ children }: { children: React.ReactNode }) {
-  const { user, logout } = useAuth();
+export function ResidentShell({
+  slot = 0,
+  children,
+}: {
+  slot?: PanelSlot;
+  children: React.ReactNode;
+}) {
+  const { user, logout } = useAuth({ panel: 'resident', slot });
   const router = useRouter();
   // A 401 from any API call (expired/revoked session) reloads → server layout
   // redirects to /resident/login instead of the resident being stuck.
@@ -24,16 +38,33 @@ export function ResidentShell({ children }: { children: React.ReactNode }) {
   const { unreadCount } = useNotifications();
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const signOut = () => {
-    logout();
-    router.push('/resident/login');
+  React.useEffect(() => {
+    installPanelFetchInterceptor();
+    const pinnedSlot = getTabSlot('resident');
+    if (pinnedSlot !== null && pinnedSlot !== slot) {
+      window.location.replace(
+        withSlotParam(window.location.pathname + window.location.search, pinnedSlot)
+      );
+      return;
+    }
+    setTabSlot('resident', slot);
+    syncSlotQueryParam(slot);
+  }, [slot]);
+
+  const signOut = async () => {
+    await logout();
+    if (typeof window !== 'undefined') {
+      window.location.replace('/resident/login');
+    } else {
+      router.replace('/resident/login');
+    }
   };
 
   const name = user?.displayName || user?.phoneNumber || 'Resident';
 
   return (
     <div className="theme-resident min-h-screen flex flex-col">
-      <IdleLogout role="resident" redirectTo="/resident/login" />
+      <IdleLogout role="resident" slot={slot} redirectTo="/resident/login" />
 
       <PageHeaderProvider>
         {/* Shared global app bar on every page — logo·bell·profile (or the page's

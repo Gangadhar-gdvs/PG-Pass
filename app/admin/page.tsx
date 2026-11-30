@@ -14,6 +14,9 @@ import {
   CheckCircle2,
   Globe,
   Zap,
+  Check,
+  Search,
+  UserPlus,
 } from 'lucide-react';
 import { AdminSupportPanel } from '@/components/support/AdminSupportPanel';
 import { AdminPgFeatures } from '@/components/admin/AdminPgFeatures';
@@ -28,37 +31,47 @@ import {
   getIdTokenResult,
   User,
 } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { getPanelAuth, getStagingLoginAuth } from '@/lib/firebase';
+import type { PanelSlot } from '@/lib/constants/limits';
+import {
+  clearTabSlot,
+  getTabSlot,
+  installPanelFetchInterceptor,
+  pickNextFreeSlot,
+  setTabSlot,
+  syncSlotQueryParam,
+  withSlotParam,
+} from '@/lib/client/tabSession';
 import { Button } from '@/components/ui/button';
 import { SearchInput } from '@/components/ui/input';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Drawer } from '@/components/ui/drawer';
 import { formatCurrency, errorMessage, readApiError } from '@/lib/utils';
+import { validateEmail, validatePassword } from '@/lib/security';
 import { apiGet, apiPost, apiPatch } from '@/lib/client/api';
 import type { SubscriptionRequest } from '@/types';
 import { config } from '@/lib/config';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
-import { TabBar } from '@/components/ui/tab-bar';
 import { StatGridSkeleton, ListSkeleton } from '@/components/ui/skeletons';
 import { DataTable, Column } from '@/components/ui/data-table';
 import {
-  HeroHeader,
   PageHeader,
-  StatTile,
   QuickActionGrid,
   SectionCard,
   SectionHeader,
-  DonutChart,
+  ActivityRow,
+  ArrowDot,
   InfoBanner,
   KeyValue,
   type QuickAction,
 } from '@/components/ui/dashboard-kit';
 import { Logo } from '@/components/brand/Logo';
+import { Illustration } from '@/components/brand/Illustration';
 import { useScrolled } from '@/hooks/useScrolled';
 import { AuthLoader } from '@/components/brand/AuthShell';
-import { IconBubble, IconTile, GlyphTile } from '@/components/brand/Icon3D';
+import { Icon3D, IconBubble, IconTile } from '@/components/brand/Icon3D';
 import { Tenant } from '@/types';
 import toast from 'react-hot-toast';
 import { copyText } from '@/lib/client/clipboard';
@@ -72,10 +85,14 @@ import {
   fmtCount,
 } from '@/components/admin/adminTypes';
 import { AdminBottomNav } from '@/components/admin/AdminBottomNav';
-import { LegendRow, CopyLinkButton } from '@/components/admin/AdminMisc';
+import { AdminSidebar } from '@/components/admin/AdminSidebar';
+import { AdminAnalyticsCard } from '@/components/admin/AdminAnalyticsCard';
+import { CopyLinkButton } from '@/components/admin/AdminMisc';
 import { AdminLogin } from '@/components/admin/AdminLogin';
 
 export default function SuperAdminPortalPage() {
+  const [adminSlot, setAdminSlot] = useState<PanelSlot>(0);
+  const [slotReady, setSlotReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
   // Verified super-admin status from the Firebase custom claim `{ admin: true }`.
@@ -83,6 +100,10 @@ export default function SuperAdminPortalPage() {
   // never render the console (and never fire the admin APIs that would 403) for
   // a non-admin account.
   const [isAdmin, setIsAdmin] = useState(false);
+  // Set only when admin auth is signed out AND owner auth holds a non-admin
+  // account — lets an owner who navigates to `/admin` see "Not an admin account"
+  // without ever letting owner logins disturb an active admin session.
+  const [nonAdminSignedIn, setNonAdminSignedIn] = useState(false);
 
   // Sign In states only (no public registration for security)
   const [email, setEmail] = useState('');
@@ -117,9 +138,53 @@ export default function SuperAdminPortalPage() {
   const [logFilter, setLogFilter] = useState<string>('all');
   const [selectedLogForDetails, setSelectedLogForDetails] = useState<SystemLog | null>(null);
 
-  // Account sheet (avatar menu) — UI only.
+  // Account menu (avatar popover) — UI only.
   const [profileOpen, setProfileOpen] = useState(false);
-  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  // Desktop sidebar collapse (persisted, SSR-safe).
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const topSearchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('pgpass_admin_sidebar_collapsed') === '1';
+      if (saved) queueMicrotask(() => setSidebarCollapsed(true));
+    } catch {
+      /* ignore */
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        topSearchRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setProfileOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, []);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pgpass_admin_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
 
   // Header goes transparent at the top of the page, solid on scroll (matches the
   // owner/resident global header). Called unconditionally before any early return.
@@ -221,10 +286,62 @@ export default function SuperAdminPortalPage() {
     }
   }, [selectedPgId]);
 
-  // Listen to Firebase Auth state and verify the admin custom claim before
-  // treating the session as an admin session.
+  // Initialize per-tab admin slot once on mount before subscribing to Firebase Auth.
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    installPanelFetchInterceptor();
+    const resolvedSlot: PanelSlot = getTabSlot('admin') ?? 0;
+    setTabSlot('admin', resolvedSlot);
+    syncSlotQueryParam(resolvedSlot);
+    queueMicrotask(() => {
+      setAdminSlot(resolvedSlot);
+      setSlotReady(true);
+    });
+  }, []);
+
+  // Listen to the isolated Admin Firebase Auth state for `adminSlot` and verify
+  // `{ admin: true }` before entering the console. Other admin slots and
+  // owner/resident logins live in separate Firebase Auth instances + cookies so
+  // they never overwrite each other. Only on slot 0 when admin auth is signed
+  // out do we check whether the owner panel holds a non-admin session so
+  // `/admin` can warn instead of silently hiding the role error.
+  useEffect(() => {
+    if (!slotReady) return;
+    const adminAuth = getPanelAuth('admin', adminSlot);
+    const ownerAuth = getPanelAuth('owner', 0);
+    let active = true;
+    let adminResolved = false;
+    let ownerResolved = adminSlot !== 0;
+    let hasAdminSession = false;
+
+    const maybeFinishInit = () => {
+      if (!active) return;
+      if (hasAdminSession || (adminResolved && ownerResolved)) {
+        setIsInitializing(false);
+      }
+    };
+
+    const unsubOwner =
+      adminSlot === 0
+        ? onAuthStateChanged(ownerAuth, async (ownerUser) => {
+            if (!active) return;
+            let ownerHasAdmin = false;
+            if (ownerUser) {
+              try {
+                const token = await getIdTokenResult(ownerUser);
+                ownerHasAdmin = token.claims.admin === true;
+              } catch {
+                ownerHasAdmin = false;
+              }
+            }
+            ownerResolved = true;
+            if (!active || hasAdminSession) return;
+            setNonAdminSignedIn(!!ownerUser && !ownerHasAdmin);
+            maybeFinishInit();
+          })
+        : () => {};
+
+    const unsubAdmin = onAuthStateChanged(adminAuth, async (user) => {
+      if (!active) return;
       // Captured synchronously: Firebase invokes this listener from inside
       // signInWithEmailAndPassword, so a form sign-in is still flagged here even
       // if handleAuthSubmit finishes before the awaits below (no double load).
@@ -240,30 +357,45 @@ export default function SuperAdminPortalPage() {
         } catch {
           admin = false;
         }
+        if (!active) return;
+        hasAdminSession = admin;
+        adminResolved = true;
         setIsAdmin(admin);
         if (admin && formInFlight) {
+          setNonAdminSignedIn(false);
+          setTabSlot('admin', adminSlot);
+          syncSlotQueryParam(adminSlot);
           // Form sign-in in progress: show the loading state (not the error
           // banner) until handleAuthSubmit has the session cookie and loads —
           // unless the handler already finished (then it has loaded).
           if (formSignInRef.current) setLoadingStats(true);
         } else if (admin) {
+          setNonAdminSignedIn(false);
+          setTabSlot('admin', adminSlot);
+          syncSlotQueryParam(adminSlot);
           await loadMe();
           await loadPlatformData();
         } else {
           setStats(null);
         }
+        setIsInitializing(false);
       } else {
+        hasAdminSession = false;
+        adminResolved = true;
         setIsAdmin(false);
         setStats(null);
+        maybeFinishInit();
       }
-      setIsInitializing(false);
     });
 
-    return () => unsubscribe();
-    // Mount-once auth subscription. `loadPlatformData` is stable (useCallback)
-    // and declared above; it's intentionally not a dep so we don't re-subscribe.
+    return () => {
+      active = false;
+      unsubAdmin();
+      unsubOwner();
+    };
+    // `loadPlatformData` is stable (useCallback); re-subscribe only when active admin slot changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [slotReady, adminSlot]);
 
   // Load the next page of PGs (cursor pagination) and append to the directory.
   const loadMorePgs = async () => {
@@ -286,11 +418,28 @@ export default function SuperAdminPortalPage() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
+
+    const ev = validateEmail(email);
+    if (!ev.valid) {
+      setAuthError(ev.error || 'Please enter a valid admin email address');
+      return;
+    }
+    const pw = validatePassword(password, 'signin');
+    if (!pw.valid) {
+      setAuthError(pw.error || 'Please enter your admin password');
+      return;
+    }
+
     setSubmitting(true);
     formSignInRef.current = true;
 
+    const candidateSlot = adminSlot > 0 ? adminSlot : pickNextFreeSlot('admin');
+    const authInstance =
+      candidateSlot !== null
+        ? getPanelAuth('admin', candidateSlot)
+        : getStagingLoginAuth();
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const userCredential = await signInWithEmailAndPassword(authInstance, ev.cleaned, password);
 
       // Verify the super-admin custom claim BEFORE establishing a session. A
       // valid Firebase login is not enough — only accounts bootstrapped with
@@ -298,7 +447,7 @@ export default function SuperAdminPortalPage() {
       // owner credentials from reaching the admin panel.
       const token = await getIdTokenResult(userCredential.user, true);
       if (token.claims.admin !== true) {
-        await signOut(auth).catch(() => {});
+        await signOut(authInstance).catch(() => {});
         setIsAdmin(false);
         throw new Error(
           'This account is not an authorized administrator. Admin access is restricted to provisioned admin accounts.'
@@ -311,12 +460,38 @@ export default function SuperAdminPortalPage() {
       // the browser has no session id yet — so admin sign-in always failed.
       const res = await fetch('/api/auth/session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken, mode: 'login' }),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-PGPass-Panel': 'admin',
+        },
+        body: JSON.stringify({ idToken, mode: 'login', slot: candidateSlot ?? undefined }),
       });
       if (!res.ok) {
+        await signOut(authInstance).catch(() => {});
         throw new Error(await readApiError(res, 'Could not start a secure admin session. Please try again.'));
       }
+      const data = await res.json().catch(() => ({}));
+      const assignedSlot: PanelSlot =
+        typeof data.slot === 'number' ? (data.slot as PanelSlot) : (candidateSlot ?? 0);
+
+      const targetAuth = getPanelAuth('admin', assignedSlot);
+      let finalUser = userCredential.user;
+      if (targetAuth !== authInstance) {
+        if (targetAuth.currentUser?.uid !== userCredential.user.uid) {
+          const synced = await signInWithEmailAndPassword(targetAuth, ev.cleaned, password).catch(
+            () => null
+          );
+          if (synced) finalUser = synced.user;
+        } else if (targetAuth.currentUser) {
+          finalUser = targetAuth.currentUser;
+        }
+        await signOut(authInstance).catch(() => {});
+      }
+
+      setTabSlot('admin', assignedSlot);
+      syncSlotQueryParam(assignedSlot);
+      setAdminSlot(assignedSlot);
+      setCurrentUser(finalUser);
       setIsAdmin(true);
       toast.success('Admin authenticated successfully');
       // The session cookie now exists — load the console exactly once here
@@ -355,15 +530,51 @@ export default function SuperAdminPortalPage() {
 
   const handleAdminLogout = async () => {
     try {
-      await fetch('/api/auth/session', { method: 'DELETE' });
-      await signOut(auth);
-      clearLocalData();
+      await fetch(`/api/auth/session?panel=admin&slot=${adminSlot}`, {
+        method: 'DELETE',
+        headers: {
+          'X-PGPass-Panel': 'admin',
+          'X-PGPass-Slot': String(adminSlot),
+        },
+      });
+      await signOut(getPanelAuth('admin', adminSlot));
+      clearLocalData('admin', { slot: adminSlot });
+      clearTabSlot('admin');
       setCurrentUser(null);
       setIsAdmin(false);
       setStats(null);
       setEmail('');
       setPassword('');
       toast.success('Admin session ended');
+    } catch {
+      toast.error('Error signing out');
+    }
+  };
+
+  const handleOpenAnotherAdmin = () => {
+    setProfileOpen(false);
+    const nextSlot = pickNextFreeSlot('admin');
+    if (nextSlot === null) {
+      toast.error('Up to 4 admin accounts can stay signed in at once in this browser.');
+      return;
+    }
+    window.open(withSlotParam('/admin', nextSlot), '_blank');
+  };
+
+  const handleNotAdminBannerSignOut = async () => {
+    if (currentUser && !isAdmin) {
+      await handleAdminLogout();
+      return;
+    }
+    try {
+      await fetch('/api/auth/session?panel=owner', {
+        method: 'DELETE',
+        headers: { 'X-PGPass-Panel': 'owner' },
+      });
+      await signOut(getPanelAuth('owner'));
+      clearLocalData('owner');
+      setNonAdminSignedIn(false);
+      toast.success('Signed out of non-admin account');
     } catch {
       toast.error('Error signing out');
     }
@@ -397,7 +608,7 @@ export default function SuperAdminPortalPage() {
   // who are not verified admins (e.g. an owner who typed /admin). The latter get
   // an explicit "not authorized" banner instead of a broken, 403-ing console.
   if (!currentUser || !isAdmin) {
-    const signedInButNotAdmin = !!currentUser && !isAdmin;
+    const signedInButNotAdmin = (!!currentUser && !isAdmin) || nonAdminSignedIn;
     return (
       <AdminLogin
         email={email}
@@ -408,7 +619,7 @@ export default function SuperAdminPortalPage() {
         onEmailChange={setEmail}
         onPasswordChange={setPassword}
         onSubmit={handleAuthSubmit}
-        onLogout={handleAdminLogout}
+        onLogout={handleNotAdminBannerSignOut}
       />
     );
   }
@@ -503,25 +714,11 @@ export default function SuperAdminPortalPage() {
   if (can('support.manage')) tabDefs.push({ id: 'support', label: 'Owner Support', short: 'Support', icon: MessageSquare });
   if (me?.adminRole === 'super') tabDefs.push({ id: 'admins', label: 'Admins', short: 'Admins', icon: ShieldCheck });
 
-  const onTabBarChange = (id: string) => {
-    const t = tabDefs.find((x) => x.id === id);
-    if (t) goToTab(t.id);
-  };
-
-  // Header bell → the owner support inbox (or the error logs for admins without support access).
-  const bellTarget: AdminTab | null = can('support.manage') ? 'support' : can('logs.view') ? 'logs' : null;
-  const bellCount = bellTarget === 'logs' ? errorLogCount : 0;
-
-  // The header shows the PGPass logo on the Dashboard tab, and the active tab's
-  // icon + label on every other tab (mirrors the owner/resident global header).
-  const activeTabDef = tabDefs.find((t) => t.id === activeTab);
-  const showHeaderTitle = !!activeTabDef && activeTab !== 'telemetry';
-
   // Identity (Firebase user) for the greeting + avatar.
   const adminName = currentUser.displayName?.trim() || '';
-  const firstName = adminName.split(/\s+/)[0] || 'Admin';
   const avatarName = adminName || currentUser.email || 'Admin';
   const roleLabel = me?.adminRole === 'super' ? 'Super admin' : me?.adminRole === 'staff' ? 'Staff admin' : 'Admin';
+  const heroRoleTitle = me?.adminRole === 'staff' ? 'Staff Admin!' : 'Super Admin!';
   const adminDisplayName = adminName || roleLabel;
 
   // Platform analytics — derived only from the overview already loaded.
@@ -530,21 +727,34 @@ export default function SuperAdminPortalPage() {
   const occupancyPct = totalBeds > 0 ? Math.round((totalResidents / totalBeds) * 100) : 0;
   const loadedCollected = allPgs.reduce((acc, p) => acc + (p.totalCollected || 0), 0);
   const loadedPending = allPgs.reduce((acc, p) => acc + (p.totalPending || 0), 0);
+  const setupPendingCount = allPgs.filter((p) => p.setupPending).length;
+  const suspendedCount = allPgs.filter((p) => p.owner.accountStatus === 'suspended').length;
 
   const scrollToDirectory = () => {
     selectTab('telemetry');
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById('pg-directory')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    requestAnimationFrame(() => {
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.getElementById('pg-directory')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    });
   };
 
   const quickActions: QuickAction[] = [];
   if (can('platform.view')) quickActions.push({ label: 'Manage PGs', icon: 'building', tint: 'violet', onClick: scrollToDirectory });
-  if (me?.adminRole === 'super') quickActions.push({ label: 'Manage Admins', icon: 'users', tint: 'sky', onClick: () => goToTab('admins') });
   if (can('subscriptions.manage')) quickActions.push({ label: 'Upgrade Requests', icon: 'rupee', tint: 'mint', onClick: () => goToTab('upgrades') });
-  if (can('support.manage')) quickActions.push({ label: 'Owner Support', icon: 'bell', tint: 'peach', onClick: () => goToTab('support') });
-  if (can('logs.view')) quickActions.push({ label: 'View Logs', icon: 'report', tint: 'indigo', onClick: () => goToTab('logs') });
+  if (can('support.manage')) quickActions.push({ label: 'Owner Support', icon: 'bell-purple', tint: 'peach', onClick: () => goToTab('support') });
+  if (can('logs.view')) quickActions.push({ label: 'System Logs', icon: 'report', tint: 'indigo', onClick: () => goToTab('logs') });
+  if (me?.adminRole === 'super') quickActions.push({ label: 'Manage Admins', icon: 'staff', tint: 'sky', onClick: () => goToTab('admins') });
+  quickActions.push({ label: 'Refresh Data', icon: 'chart', tint: 'violet', onClick: () => void loadPlatformData() });
   const qaCount = quickActions.length;
-  const qaColumns: 2 | 3 | 4 | 5 = qaCount >= 5 ? 5 : qaCount === 4 ? 4 : qaCount === 3 ? 3 : 2;
+  const qaColumns: 2 | 3 | 4 | 5 = qaCount >= 5 || qaCount === 3 ? 3 : 2;
+
+  // Header bell → the owner support inbox (or the error logs for admins without support access).
+  const bellTarget: AdminTab | null = can('support.manage') ? 'support' : can('logs.view') ? 'logs' : null;
+  const bellCount = bellTarget === 'logs' ? errorLogCount : 0;
+
+  // The mobile header shows the PGPass logo on Dashboard, and the active tab's icon + label on inner tabs.
+  const activeTabDef = tabDefs.find((t) => t.id === activeTab);
+  const showHeaderTitle = !!activeTabDef && activeTab !== 'telemetry';
 
   const bedCounts = selectedPg
     ? selectedPg.beds.reduce<Record<string, number>>((acc, b) => {
@@ -575,95 +785,167 @@ export default function SuperAdminPortalPage() {
       : `${formatCurrency(rentMin)} – ${formatCurrency(rentMax)}`;
 
   return (
-    <div className="theme-admin min-h-screen text-ink">
-      <IdleLogout role="admin" redirectTo="/admin" />
+    <div className="theme-admin min-h-screen text-ink flex flex-col md:flex-row">
+      <IdleLogout role="admin" slot={adminSlot} redirectTo="/admin" />
 
-      {/* Sticky top bar: logo · bell · avatar (+ pill tabs on md+). Transparent
-          at the top of the page, solid frosted background on scroll. */}
-      <header
-        className={`sticky top-0 z-30 transition-colors duration-200 ${
-          headerScrolled
-            ? 'border-b border-[#EEE8FD] bg-white/90 backdrop-blur shadow-[0_10px_30px_-14px_rgba(70,40,160,0.30)]'
-            : 'border-b border-transparent bg-transparent'
-        }`}
-        style={{ paddingTop: 'env(safe-area-inset-top)' }}
-      >
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          {showHeaderTitle && activeTabDef ? (
-            <span className="flex min-w-0 items-center gap-2.5">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[image:var(--grad-brand-soft)] text-brand-700">
-                <activeTabDef.icon className="h-5 w-5" strokeWidth={2.1} />
-              </span>
-              <span className="truncate text-[18px] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                {activeTabDef.label}
-              </span>
-            </span>
-          ) : (
-            <span className="flex min-w-0 items-center">
-              <Logo size={36} />
-            </span>
-          )}
+      {/* Desktop floating frosted sidebar (matches reference UI + OwnerShell) */}
+      <AdminSidebar
+        tabs={tabDefs}
+        activeTab={activeTab}
+        onSelectTab={goToTab}
+        onScrollToDirectory={scrollToDirectory}
+        roleLabel={roleLabel}
+        onLogout={handleAdminLogout}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapsed}
+        showDirectoryItem={can('platform.view')}
+      />
 
-          <div className="flex shrink-0 items-center gap-2.5">
-            {bellTarget && (
-              <button
-                type="button"
-                onClick={() => goToTab(bellTarget)}
-                aria-label={
-                  bellTarget === 'support'
-                    ? 'Owner support messages'
-                    : bellCount > 0
-                    ? `System error logs (${bellCount} errors)`
-                    : 'System error logs'
-                }
-                className="relative grid h-11 w-11 place-items-center rounded-full border border-white bg-white/90 text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] press"
-              >
-                <Bell className="h-5 w-5" strokeWidth={2.1} />
-                {bellCount > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[image:var(--grad-brand)] px-1 text-[10.5px] font-bold text-white ring-2 ring-white font-mono-numbers"
-                  >
-                    {bellCount}
+      <div className="min-w-0 flex-1 flex flex-col">
+        {/* Fixed/sticky top bar: transparent at top, frosted glass background while scrolling */}
+        <header
+          className={`sticky top-0 z-30 transition-all duration-200 ${
+            headerScrolled
+              ? 'border-b border-white/80 bg-white/80 backdrop-blur-md shadow-[0_10px_28px_-16px_rgba(70,40,160,0.28)]'
+              : 'border-b border-transparent bg-transparent shadow-none'
+          }`}
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        >
+          <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 md:py-3 lg:px-8">
+            {/* Mobile title / logo */}
+            <div className="flex min-w-0 items-center md:hidden">
+              {showHeaderTitle && activeTabDef ? (
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[image:var(--grad-brand-soft)] text-brand-700">
+                    <activeTabDef.icon className="h-5 w-5" strokeWidth={2.1} />
                   </span>
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setProfileOpen(true)}
-              aria-label="Open admin account menu"
-              aria-haspopup="dialog"
-              aria-expanded={profileOpen}
-              className="flex min-h-11 items-center gap-2 rounded-full press"
-            >
-              <Avatar name={avatarName} size="md" />
-              <span className="hidden min-w-0 text-left lg:block">
-                <span className="block max-w-[200px] truncate text-[13px] font-bold text-ink">{adminDisplayName}</span>
-                <span className="block max-w-[200px] truncate text-[11.5px] font-medium text-muted">{currentUser.email}</span>
-              </span>
-              <ChevronDown className="h-4 w-4 text-ink-2" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+                  <span className="truncate text-[18px] font-extrabold leading-tight tracking-[-0.02em] text-ink">
+                    {activeTabDef.label}
+                  </span>
+                </span>
+              ) : (
+                <Logo size={32} />
+              )}
+            </div>
 
-        {tabDefs.length > 0 && (
-          <div className="hidden md:block">
-            <div className="mx-auto w-full max-w-6xl px-6 pb-3 lg:px-8">
-              <TabBar
-                tabs={tabDefs.map(({ id, label, count }) => ({ id, label, count }))}
-                activeTab={activeTab}
-                onChange={onTabBarChange}
-                className="w-fit"
-              />
+            {/* Desktop global search pill (filters PG directory & jumps on Enter) */}
+            <div className="hidden md:flex flex-1 max-w-[380px] items-center">
+              <div className="relative w-full">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-400" aria-hidden="true" />
+                <input
+                  ref={topSearchRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') scrollToDirectory();
+                  }}
+                  placeholder="Search anything... (e.g. PG, owner, phone)"
+                  aria-label="Global admin search"
+                  className="h-10 w-full rounded-full border border-white bg-white/85 pl-10 pr-12 text-[12.5px] font-medium text-ink placeholder:text-faint shadow-[0_8px_20px_-14px_rgba(70,40,160,0.4)] transition-all focus-visible:bg-white focus-visible:border-brand focus-visible:outline-none focus-visible:shadow-[0_0_0_4px_rgba(123,63,242,0.12)]"
+                />
+                <kbd
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-lg bg-lilac px-1.5 py-0.5 text-[10.5px] font-bold text-muted"
+                >
+                  ⌘K
+                </kbd>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3">
+              {bellTarget && (
+                <button
+                  type="button"
+                  onClick={() => goToTab(bellTarget)}
+                  aria-label={
+                    bellTarget === 'support'
+                      ? 'Owner support messages'
+                      : bellCount > 0
+                      ? `System error logs (${bellCount} errors)`
+                      : 'System error logs'
+                  }
+                  className="relative grid h-10 w-10 place-items-center rounded-full border border-white bg-white/90 text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] press"
+                >
+                  <Bell className="h-[18px] w-[18px]" strokeWidth={2.1} />
+                  {bellCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[image:var(--grad-brand)] px-1 text-[10.5px] font-bold text-white ring-2 ring-white font-mono-numbers"
+                    >
+                      {bellCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              <div ref={profileMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((v) => !v)}
+                  aria-label="Open admin account menu"
+                  aria-haspopup="menu"
+                  aria-expanded={profileOpen}
+                  className="flex min-h-10 items-center gap-2 rounded-full px-1.5 py-1 transition-colors hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 press"
+                >
+                  <Avatar name={avatarName} size="md" />
+                  <span className="hidden min-w-0 text-left lg:block">
+                    <span className="block max-w-[180px] truncate text-[13px] font-bold leading-tight text-ink">{adminDisplayName}</span>
+                    <span className="block max-w-[180px] truncate text-[11px] font-medium leading-tight text-muted">{currentUser.email}</span>
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-ink-2 transition-transform duration-150 ${profileOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {profileOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Admin account"
+                    className="app-card absolute right-0 top-full z-40 mt-2 w-64 rounded-[22px] bg-white/95 p-3 shadow-[0_20px_44px_-16px_rgba(55,30,130,0.35)] backdrop-blur-xl animate-pop"
+                  >
+                    <div className="flex items-center gap-2.5 border-b border-line px-1 pb-2.5">
+                      <Avatar name={avatarName} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-extrabold text-ink">{adminDisplayName}</div>
+                        <div className="truncate text-[11.5px] font-medium text-muted">{currentUser.email}</div>
+                      </div>
+                    </div>
+                    <div className="my-2 flex items-center justify-between rounded-xl bg-lilac px-2.5 py-2 text-xs">
+                      <span className="font-semibold text-ink-2">Access level</span>
+                      <Badge variant="brand">{roleLabel}</Badge>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleOpenAnotherAdmin}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-bold text-ink transition-colors hover:bg-lilac press"
+                    >
+                      <UserPlus className="h-4 w-4 text-brand-600" aria-hidden="true" />
+                      <span>Sign in another admin</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        handleAdminLogout();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-bold text-danger-ink transition-colors hover:bg-danger-bg press"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      <span>Sign out</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        )}
-      </header>
+        </header>
 
-      {/* Main content — bottom padding on phones clears the fixed bottom nav + FAB. */}
-      <main className="mx-auto w-full max-w-6xl px-4 pt-4 pb-[calc(8rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-6 md:pb-14 lg:px-8">
-        <div key={activeTab} className="animate-fade-up space-y-5">
+        {/* Main content — bottom padding on phones clears the fixed bottom nav + FAB. */}
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-2 pb-[calc(8rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-2 md:pb-12 lg:px-8">
+        <div key={activeTab} className="animate-fade-up space-y-4">
           {activeTab === 'admins' ? (
             <>
               <PageHeader
@@ -856,41 +1138,85 @@ export default function SuperAdminPortalPage() {
             </>
           ) : (
             <>
-              {/* Greeting hero (ref: admin-panel.png) */}
-              <HeroHeader
-                variant="light"
-                eyebrow={
-                  <>
-                    <ShieldCheck aria-hidden="true" />
-                    Admin Panel
-                  </>
-                }
-                title="Welcome back,"
-                highlight={`${firstName}!`}
-                subtitle="Manage everything in one place."
-                illustration="hero-admin"
-                meta={
-                  <span className="chip">
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    {roleLabel}
-                  </span>
-                }
-              />
+              {/* Greeting hero matching reference layout */}
+              <section className="relative grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] sm:gap-4 lg:gap-6">
+                <div className="relative z-10 min-w-0">
+                  <h1 className="flex flex-col items-start">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[image:var(--grad-brand)] px-3.5 py-1 text-[12.5px] font-bold text-white shadow-[var(--shadow-brand)]">
+                      Welcome back,
+                    </span>
+                    <span className="mt-2 inline-flex items-start gap-2 text-[30px] font-extrabold leading-[1.04] tracking-[-0.035em] text-ink sm:text-[36px] lg:text-[44px]">
+                      <span>{heroRoleTitle}</span>
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 28 28"
+                        className="mt-0.5 hidden h-5 w-5 shrink-0 text-brand-400 sm:block lg:h-6 lg:w-6"
+                        fill="none"
+                      >
+                        <path d="M5 10L11 3M9 15L21 9M11 21L23 20" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
+                      </svg>
+                    </span>
+                  </h1>
+                  <p className="mt-2 max-w-lg text-[13.5px] font-medium text-ink-2 sm:text-[15px]">
+                    Manage the entire PGPass ecosystem from one place.
+                  </p>
+                  <ul className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px] font-semibold text-ink-2">
+                    {['All PGs at a glance', 'Complete control', 'Real-time updates'].map((item) => (
+                      <li
+                        key={item}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/60 px-2.5 py-0.5 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.35)]"
+                      >
+                        <Check className="h-3.5 w-3.5 text-brand" strokeWidth={2.8} aria-hidden="true" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
-              {/* Platform stat tiles */}
+                <div className="relative hidden items-center justify-end sm:flex">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-4 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.75),rgba(238,232,254,0))] blur-xl"
+                  />
+                  <Illustration
+                    name="hero-admin-wide"
+                    width={480}
+                    priority
+                    float
+                    className="relative !w-[320px] md:!w-[390px] lg:!w-[465px] xl:!w-[495px] -my-6"
+                  />
+                </div>
+              </section>
+
+              {/* 4 Horizontal platform stat tiles (label top, big number below, 3D icon left, arrow right) */}
               {loadingStats && !stats ? (
                 <StatGridSkeleton count={4} />
               ) : (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 stagger">
-                  <StatTile icon="house" tint="violet" label="Total PGs" value={fmtCount(stats?.platformTotalPgs)} />
-                  <StatTile icon="users" tint="sky" label="Active Residents" value={fmtCount(stats?.platformTotalResidents)} />
-                  <StatTile icon="bed" tint="mint" label="Total Beds" value={fmtCount(stats?.platformTotalBeds)} />
-                  <StatTile
-                    icon="wallet-orange"
-                    tint="peach"
-                    label="Volume (loaded)"
-                    value={formatCurrency(stats?.platformTotalVolume || 0)}
-                  />
+                <div className="relative z-10 grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 xl:grid-cols-4 stagger">
+                  {[
+                    { icon: 'house' as const, tint: 'violet', label: 'Total PGs', value: fmtCount(stats?.platformTotalPgs) },
+                    { icon: 'users' as const, tint: 'sky', label: 'Active Residents', value: fmtCount(stats?.platformTotalResidents) },
+                    { icon: 'bed' as const, tint: 'mint', label: 'Total Beds', value: fmtCount(stats?.platformTotalBeds) },
+                    { icon: 'wallet-orange' as const, tint: 'peach', label: 'Loaded Volume', value: formatCurrency(stats?.platformTotalVolume || 0) },
+                  ].map((tile) => (
+                    <button
+                      key={tile.label}
+                      type="button"
+                      onClick={scrollToDirectory}
+                      className={`tint-card tint-${tile.tint} flex h-full w-full items-center gap-3 px-3.5 py-3 text-left press lift`}
+                    >
+                      <Icon3D name={tile.icon} size={38} />
+                      <span className="flex min-w-0 flex-1 flex-col-reverse">
+                        <span className="truncate text-[20px] font-extrabold leading-tight tracking-[-0.02em] text-ink font-mono-numbers">
+                          {tile.value}
+                        </span>
+                        <span className="truncate text-[11.5px] font-semibold text-ink-2">
+                          {tile.label}
+                        </span>
+                      </span>
+                      <ArrowDot />
+                    </button>
+                  ))}
                 </div>
               )}
 
@@ -907,46 +1233,129 @@ export default function SuperAdminPortalPage() {
                 />
               )}
 
-              {/* Analytics + quick actions */}
+              {/* Middle row: Platform Analytics + 3×2 Quick Actions */}
               <div
-                className={`grid items-start gap-5 ${
-                  quickActions.length > 0 ? 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]' : ''
+                className={`grid items-stretch gap-5 ${
+                  quickActions.length > 0 ? 'lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : ''
                 }`}
               >
-                <SectionCard title="Platform Analytics" icon="chart" action={<span className="chip shrink-0">This month</span>}>
-                  <div className="flex flex-col items-center gap-5 sm:flex-row">
-                    <div className="shrink-0">
-                      <DonutChart
-                        percent={occupancyPct}
-                        label={totalBeds > 0 ? undefined : '—'}
-                        sublabel="Occupancy"
-                        size={136}
-                        stroke={16}
-                      />
+                <AdminAnalyticsCard
+                  occupancyPct={occupancyPct}
+                  totalResidents={totalResidents}
+                  totalBeds={totalBeds}
+                  loadedCollected={loadedCollected}
+                  loadedPending={loadedPending}
+                  allPgs={allPgs}
+                />
+
+                {quickActions.length > 0 && (
+                  <QuickActionGrid
+                    actions={quickActions}
+                    columns={qaColumns}
+                    onSeeAll={scrollToDirectory}
+                  />
+                )}
+              </div>
+
+              {/* Bottom overview row: Recent PGs + Platform Queue */}
+              <div className="grid items-stretch gap-4 lg:grid-cols-2">
+                <SectionCard title="Recent PGs" icon="building" className="h-full" onSeeAll={scrollToDirectory}>
+                  {allPgs.length === 0 ? (
+                    <EmptyState
+                      icon3d="building"
+                      title="No PGs registered yet"
+                      description="Registered PGs will appear here once owners sign up."
+                      className="py-4"
+                    />
+                  ) : (
+                    <div className="divide-y divide-line">
+                      {allPgs.slice(0, 3).map((pg) => (
+                        <ActivityRow
+                          key={pg.owner.id}
+                          icon="building"
+                          tint={pg.owner.accountStatus === 'suspended' ? 'rose' : 'violet'}
+                          title={pgTitle(pg)}
+                          subtitle={`${pg.owner.name || 'Owner'} · ${pg.occupiedBeds}/${pg.totalBeds} beds occupied`}
+                          trailing={
+                            <Badge variant={pg.owner.accountStatus === 'suspended' ? 'danger' : pg.setupPending ? 'pending' : 'paid'}>
+                              {pg.owner.accountStatus === 'suspended' ? 'Suspended' : pg.setupPending ? 'Setup' : 'Active'}
+                            </Badge>
+                          }
+                          onClick={() => {
+                            setSelectedPgId(pg.owner.id);
+                            scrollToDirectory();
+                          }}
+                        />
+                      ))}
                     </div>
-                    <div className="w-full min-w-0 flex-1">
-                      <div className="divide-y divide-line">
-                        <LegendRow dot="bg-brand" label="Active residents" value={fmtCount(totalResidents)} />
-                        <LegendRow dot="bg-brand-200" label="Total beds" value={fmtCount(totalBeds)} />
-                      </div>
-                      <div className="well mt-3 divide-y divide-line px-3.5 py-0.5">
-                        <LegendRow dot="bg-success" label="Rent collected" value={formatCurrency(loadedCollected)} />
-                        <LegendRow dot="bg-warning" label="Rent pending" value={formatCurrency(loadedPending)} />
-                      </div>
-                      <p className="mt-2 text-[11.5px] font-medium text-muted">
-                        Rent figures cover the {allPgs.length} PG{allPgs.length === 1 ? '' : 's'} loaded below.
-                      </p>
-                    </div>
-                  </div>
+                  )}
                 </SectionCard>
 
-                {quickActions.length > 0 && <QuickActionGrid actions={quickActions} columns={qaColumns} />}
+                <SectionCard
+                  title="Platform Queue"
+                  icon="calendar"
+                  className="h-full"
+                  onSeeAll={() => goToTab(can('subscriptions.manage') ? 'upgrades' : 'logs')}
+                >
+                  <div className="divide-y divide-line">
+                    {can('subscriptions.manage') && (
+                      <ActivityRow
+                        icon="rupee-badge"
+                        tint="mint"
+                        title="Subscription Upgrades"
+                        subtitle={
+                          upgradeRequests.length > 0
+                            ? `${upgradeRequests.length} UTR settlement(s) awaiting approval`
+                            : 'Open to inspect pending upgrade requests'
+                        }
+                        trailing={
+                          <Badge variant={upgradeRequests.length > 0 ? 'pending' : 'brand'}>
+                            {upgradeRequests.length > 0 ? `${upgradeRequests.length} pending` : 'Review'}
+                          </Badge>
+                        }
+                        onClick={() => goToTab('upgrades')}
+                      />
+                    )}
+                    {can('logs.view') && (
+                      <ActivityRow
+                        icon="alert"
+                        tint={errorLogCount > 0 ? 'rose' : 'sky'}
+                        title="System Diagnostics"
+                        subtitle={
+                          errorLogCount > 0
+                            ? `${errorLogCount} error event(s) captured`
+                            : 'Inspect server & client error logs'
+                        }
+                        trailing={
+                          <Badge variant={errorLogCount > 0 ? 'danger' : 'paid'}>
+                            {errorLogCount > 0 ? `${errorLogCount} errors` : 'Logs'}
+                          </Badge>
+                        }
+                        onClick={() => goToTab('logs')}
+                      />
+                    )}
+                    <ActivityRow
+                      icon="building-orange"
+                      tint="peach"
+                      title="Onboarding & Accounts"
+                      subtitle={`${setupPendingCount} setup pending · ${suspendedCount} suspended`}
+                      trailing={
+                        <Badge variant={suspendedCount > 0 ? 'danger' : setupPendingCount > 0 ? 'pending' : 'paid'}>
+                          {setupPendingCount + suspendedCount > 0
+                            ? `${setupPendingCount + suspendedCount} flagged`
+                            : 'All clear'}
+                        </Badge>
+                      }
+                      onClick={scrollToDirectory}
+                    />
+                  </div>
+                </SectionCard>
               </div>
 
               {/* PG directory (master list) + selected PG detail */}
-              <section id="pg-directory" className="scroll-mt-24 md:scroll-mt-40" aria-label="PG directory">
-                <div className="grid items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-                  <aside className="app-card flex max-h-[26rem] flex-col p-3 sm:p-4 lg:sticky lg:top-36 lg:max-h-[calc(100dvh-10rem)]">
+              <section id="pg-directory" className="scroll-mt-24 md:scroll-mt-24" aria-label="PG directory">
+                <div className={`grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)] ${selectedPg ? 'items-start' : 'items-stretch'}`}>
+                  <aside className="app-card flex min-h-[260px] max-h-[26rem] flex-col p-3 sm:p-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.5rem)]">
                     <SectionHeader
                       title="PG Directory"
                       icon="building"
@@ -1181,7 +1590,7 @@ export default function SuperAdminPortalPage() {
                         </div>
                       </>
                     ) : (
-                      <div className="app-card">
+                      <div className="app-card flex h-full min-h-[260px] items-center justify-center">
                         <EmptyState
                           icon3d="building"
                           title="No PG selected"
@@ -1196,40 +1605,10 @@ export default function SuperAdminPortalPage() {
           )}
         </div>
       </main>
+      </div>
 
       {/* Phone bottom navigation (tab-driven, same look as BottomTabBar) */}
       {tabDefs.length > 0 && <AdminBottomNav tabs={tabDefs} activeTab={activeTab} onSelect={goToTab} />}
-
-      {/* ADMIN ACCOUNT SHEET (avatar menu) */}
-      <Drawer isOpen={profileOpen} onClose={closeProfile} title="Admin account" width="sm">
-        <div className="space-y-4">
-          <div className="app-card flex items-center gap-3 p-4">
-            <Avatar name={avatarName} size="lg" />
-            <div className="min-w-0">
-              <span className="block truncate text-[15px] font-extrabold text-ink">{adminDisplayName}</span>
-              <span className="block truncate text-[13px] font-medium text-muted">{currentUser.email}</span>
-            </div>
-          </div>
-          <div className="tint-card tint-violet flex items-center gap-3 p-4">
-            <GlyphTile icon={ShieldCheck} size={40} />
-            <div className="min-w-0">
-              <span className="block text-xs font-semibold text-ink-2">Access level</span>
-              <span className="block text-[15px] font-extrabold text-ink">{roleLabel}</span>
-            </div>
-          </div>
-          <Button
-            variant="outline"
-            size="full"
-            onClick={() => {
-              setProfileOpen(false);
-              handleAdminLogout();
-            }}
-          >
-            <LogOut className="h-4 w-4" />
-            Sign out
-          </Button>
-        </div>
-      </Drawer>
 
       {/* ERROR LOG INSPECT DRAWER */}
       {selectedLogForDetails && (

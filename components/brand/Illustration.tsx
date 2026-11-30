@@ -15,6 +15,7 @@ import Image from 'next/image';
  */
 export const ILLUSTRATIONS = {
   'hero-admin': { w: 452, h: 276 },
+  'hero-admin-wide': { w: 920, h: 513 },
   'hero-owner': { w: 402, h: 206 },
   'hero-resident': { w: 510, h: 294 },
   'hero-landing': { w: 491, h: 558 },
