@@ -52,6 +52,13 @@ export const POST = withErrorHandler(
             { status: 200 }
           );
         }
+        if (result.outcome === 'throttled') {
+          // Already emailed this resident recently — report, don't double-send.
+          return NextResponse.json(
+            { sent: false, code: 'ALREADY_REMINDED', tenantName: result.tenantName },
+            { status: 200 }
+          );
+        }
         if (result.outcome === 'failed') {
           throw new AppError(502, 'Could not send the email from your Gmail. Please try again.');
         }

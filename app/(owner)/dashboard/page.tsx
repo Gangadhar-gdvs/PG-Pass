@@ -103,15 +103,25 @@ export default function OwnerDashboardPage() {
   const [owner, setOwner] = useState<Owner | null>(null);
   const [loadingOwner, setLoadingOwner] = useState(true);
   const [ownerError, setOwnerError] = useState(false);
+  // One-shot server bootstrap (profile + beds + tenants + rent + summary in a
+  // single round-trip) that seeds the first paint so the dashboard shows real
+  // data immediately instead of waiting on the cold Firestore Listen handshake.
+  // The real-time listeners below then reconcile to authoritative data.
+  const [bootstrap, setBootstrap] = useState<{
+    beds?: Bed[];
+    tenants?: import('@/types').Tenant[];
+    rentRecords?: RentRecord[];
+  } | null>(null);
   // Gate for NON-CRITICAL background loads (defaulter badge, pending refunds,
   // join-request banner). These only render notification banners below the fold,
   // so we hold them until the critical content (profile) is in and the browser
   // is idle — they must never contend with first paint.
   const [secondaryReady, setSecondaryReady] = useState(false);
 
-  // Active Hooks for Beds, Tenants, Records
-  const { beds, error: bedsError } = useBeds(ownerId, propertyFilter);
-  const { tenants, error: tenantsError } = useTenants(ownerId, propertyFilter);
+  // Active Hooks for Beds, Tenants, Records — seeded from the server bootstrap so
+  // first paint is instant; the live listeners reconcile on first snapshot.
+  const { beds, error: bedsError } = useBeds(ownerId, propertyFilter, bootstrap?.beds);
+  const { tenants, error: tenantsError } = useTenants(ownerId, propertyFilter, bootstrap?.tenants);
 
   // Once the owner profile has loaded, defer secondary loads to browser idle
   // time so the main dashboard paints and becomes interactive first.
@@ -242,13 +252,23 @@ export default function OwnerDashboardPage() {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12_000);
       try {
-        const res = await fetch('/api/owners', { signal: controller.signal });
+        // One round-trip for profile + beds + tenants + rent + summary (server
+        // computes them concurrently with the warm Admin SDK). Replaces the
+        // separate /api/owners and /api/owners/summary calls on first load.
+        const qs = propertyFilter ? `?propertyId=${encodeURIComponent(propertyFilter)}` : '';
+        const res = await fetch(`/api/owners/bootstrap${qs}`, { signal: controller.signal });
         if (!isCurrent()) return; // a newer load superseded this one
         if (res.ok) {
-          setOwner(await res.json());
-        } else if (res.status === 404) {
+          const data = await res.json();
           // No profile yet → first-time onboarding (wizard). Not an error.
-          setOwner(null);
+          setOwner(data.profile ?? null);
+          setBootstrap({
+            beds: data.beds || [],
+            tenants: data.tenants || [],
+            rentRecords: data.rentRecords || [],
+          });
+          if (data.rentRecords) setRentRecords(data.rentRecords);
+          if (data.summary) setSummary(data.summary);
         } else {
           setOwnerError(true);
         }
@@ -262,7 +282,7 @@ export default function OwnerDashboardPage() {
         if (isCurrent()) setLoadingOwner(false);
       }
     },
-    [ownerId]
+    [ownerId, propertyFilter]
   );
 
   useEffect(() => {

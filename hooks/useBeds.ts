@@ -8,9 +8,12 @@ import { Bed } from '@/types';
 // unreachable, or a required composite index hasn't been deployed yet.
 const FIRST_LOAD_TIMEOUT_MS = 12_000;
 
-export function useBeds(ownerId: string | null, propertyId?: string) {
-  const [beds, setBeds] = useState<Bed[]>([]);
-  const [loading, setLoading] = useState(true);
+export function useBeds(ownerId: string | null, propertyId?: string, initialBeds?: Bed[]) {
+  // Seed from the server bootstrap so the first paint shows real beds instead of
+  // a skeleton while the Firestore Listen stream opens. The live listener below
+  // reconciles to authoritative data on its first snapshot.
+  const [beds, setBeds] = useState<Bed[]>(initialBeds ?? []);
+  const [loading, setLoading] = useState(!initialBeds);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

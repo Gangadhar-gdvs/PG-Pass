@@ -62,10 +62,13 @@ export const POST = withErrorHandler(
           if (result.outcome === 'sent') {
             sent++;
           } else {
-            skipped.push({
-              tenantName: result.tenantName,
-              reason: result.outcome === 'no_email' ? 'no email on file' : 'send failed',
-            });
+            const reason =
+              result.outcome === 'no_email'
+                ? 'no email on file'
+                : result.outcome === 'throttled'
+                  ? 'reminded recently'
+                  : 'send failed';
+            skipped.push({ tenantName: result.tenantName, reason });
           }
         }
 

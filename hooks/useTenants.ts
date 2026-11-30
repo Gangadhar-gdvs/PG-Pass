@@ -8,9 +8,11 @@ import { Tenant } from '@/types';
 // showing an empty list forever.
 const FIRST_LOAD_TIMEOUT_MS = 12_000;
 
-export function useTenants(ownerId: string | null, propertyId?: string) {
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [loading, setLoading] = useState(true);
+export function useTenants(ownerId: string | null, propertyId?: string, initialTenants?: Tenant[]) {
+  // Seed from the server bootstrap for an instant first paint; the live listener
+  // reconciles on its first snapshot.
+  const [tenants, setTenants] = useState<Tenant[]>(initialTenants ?? []);
+  const [loading, setLoading] = useState(!initialTenants);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

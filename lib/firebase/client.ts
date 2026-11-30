@@ -1,6 +1,13 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, initializeAuth, inMemoryPersistence, type Auth } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  connectFirestoreEmulator,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import { publicEnv } from '@/lib/env';
 import type { AuthPanel, PanelSlot } from '@/lib/constants/limits';
 
@@ -14,7 +21,32 @@ const firebaseConfig = {
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+
+/**
+ * Initialize Firestore for an app with an on-disk (IndexedDB) cache so repeat
+ * page loads paint from the last-known data in <50ms while fresh data syncs in
+ * the background — instead of waiting on a cold Listen-stream handshake every
+ * time. `persistentMultipleTabManager` keeps the cache coherent across the up-to
+ * -4 account tabs we support in one browser.
+ *
+ * Must run BEFORE any `getFirestore(app)` call for that app (settings freeze on
+ * first use), so every Firestore accessor funnels through here. Falls back to a
+ * plain in-memory instance if persistence can't initialize (private-mode /
+ * storage-blocked browsers, or an already-initialized app during HMR).
+ */
+function initFirestoreWithCache(firebaseApp: FirebaseApp): Firestore {
+  if (typeof window === 'undefined') return getFirestore(firebaseApp);
+  try {
+    return initializeFirestore(firebaseApp, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch {
+    // Already initialized (HMR) or persistence unavailable — reuse/plain instance.
+    return getFirestore(firebaseApp);
+  }
+}
+
+export const db = initFirestoreWithCache(app);
 
 const PANEL_BASE_APP_NAMES: Record<Exclude<AuthPanel, 'owner'>, string> = {
   admin: 'pgpass-admin',
@@ -104,7 +136,7 @@ export function getPanelFirestore(panel: AuthPanel, slot: PanelSlot = 0): Firest
     maybeConnectFirestoreEmulator(db);
     return db;
   }
-  const firestore = getFirestore(getPanelApp(panel, slot));
+  const firestore = initFirestoreWithCache(getPanelApp(panel, slot));
   maybeConnectFirestoreEmulator(firestore);
   return firestore;
 }

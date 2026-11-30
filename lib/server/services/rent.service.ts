@@ -13,9 +13,30 @@ import { userNotificationsService } from './userNotifications.service';
 import { residentEmailService } from './residentEmail.service';
 import { brandedEmail, escapeHtml } from '../email/brandedEmail';
 import { sendFromOwnerGmail } from './gmail.service';
-import { errorMessage, normalizePhone, formatCurrency, getCurrentPeriod } from '@/lib/utils';
+import { errorMessage, normalizePhone, formatCurrency, getCurrentPeriod, tsToMillis } from '@/lib/utils';
 import { hashUtr } from '../security/tokens';
 import { Timestamp, Transaction, DocumentReference } from 'firebase-admin/firestore';
+
+// Minimum gap between two email reminders for the SAME rent record. Guards
+// against accidental duplicate sends (double-click, retry, bulk re-run) while
+// still letting an owner legitimately re-remind the next day.
+export const REMINDER_COOLDOWN_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+/**
+ * Whether a rent reminder may be sent now given when it was last reminded.
+ * Returns `false` (throttled) when the previous reminder is within `cooldownMs`.
+ * A `cooldownMs` of 0 always allows the send (explicit resend). Pure — unit-tested.
+ */
+export function canSendReminder(
+  lastRemindedAt: RentRecord['lastRemindedAt'],
+  now: number,
+  cooldownMs: number = REMINDER_COOLDOWN_MS
+): boolean {
+  if (cooldownMs <= 0) return true;
+  const lastMs = tsToMillis(lastRemindedAt);
+  if (lastMs <= 0) return true;
+  return now - lastMs >= cooldownMs;
+}
 
 export interface CreateRentRecordInput {
   tenantId: string;
@@ -534,7 +555,10 @@ export class RentService {
       if (!rentRecordDoc.exists) throw new AppError(404, 'Rent record not found');
 
       const rentData = rentRecordDoc.data()!;
-      if (rentData.tenantId !== tenantId) {
+      // Defense-in-depth: the record must belong to BOTH the resolved owner and
+      // tenant of the verified portal session — mirrors confirmRent/reverseRent/
+      // recordPartialPayment so the data layer enforces its own ownership boundary.
+      if (rentData.ownerId !== ownerId || rentData.tenantId !== tenantId) {
         throw new AppError(403, 'Unauthorized rent record access');
       }
       if (rentData.status === RENT_STATUS.PAID) {
@@ -717,10 +741,21 @@ export class RentService {
     record: RentRecord;
     pgName: string;
     upiId?: string;
-  }): Promise<{ outcome: 'sent' | 'no_email' | 'failed'; email?: string; tenantName: string }> {
+    /** Skip if this record was already reminded within the last N ms. Defaults
+     * to {@link REMINDER_COOLDOWN_MS}; pass `0` to force a resend. */
+    cooldownMs?: number;
+  }): Promise<{ outcome: 'sent' | 'no_email' | 'failed' | 'throttled'; email?: string; tenantName: string }> {
     const { ownerId, record, pgName, upiId } = params;
-    let phone = '';
     let tenantName = record.tenantName || 'Resident';
+
+    // Idempotency guard: a double-click, browser retry, or the bulk endpoint
+    // re-run must not email the same resident twice in quick succession. We gate
+    // on the `lastRemindedAt` stamp written on the previous successful send.
+    if (!canSendReminder(record.lastRemindedAt, Date.now(), params.cooldownMs)) {
+      return { outcome: 'throttled', tenantName };
+    }
+
+    let phone = '';
     if (record.tenantId) {
       const tSnap = await adminDb.collection('tenants').doc(record.tenantId).get();
       phone = (tSnap.data()?.phone as string) || '';
