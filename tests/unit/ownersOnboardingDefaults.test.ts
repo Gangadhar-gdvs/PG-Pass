@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { createFakeDb } from './helpers/fakeFirestore';
 import { FREE_MAX_BEDS, FREE_MAX_PHOTOS, FREE_MAX_STAFF } from '@/lib/constants/limits';
 import { ACCOUNT_STATUS, PLAN_TIER } from '@/lib/constants/status';
@@ -10,6 +10,12 @@ vi.mock('@/lib/server/firebase-admin', () => ({
 }));
 
 describe('ownersService.upsertProfile onboarding defaults', () => {
+  let ownersService: typeof import('@/lib/server/services/owners.service').ownersService;
+
+  beforeAll(async () => {
+    ({ ownersService } = await import('@/lib/server/services/owners.service'));
+  }, 15_000);
+
   beforeEach(() => {
     db.reset();
   });
@@ -20,7 +26,6 @@ describe('ownersService.upsertProfile onboarding defaults', () => {
       avatarKey: 'avatar/owner-stub/photo.webp',
     });
 
-    const { ownersService } = await import('@/lib/server/services/owners.service');
     const saved = await ownersService.upsertProfile('owner-stub', {
       name: 'Ravi Kumar',
       phone: '9876543210',
@@ -61,7 +66,6 @@ describe('ownersService.upsertProfile onboarding defaults', () => {
       createdAt: existingCreatedAt,
     });
 
-    const { ownersService } = await import('@/lib/server/services/owners.service');
     const saved = await ownersService.upsertProfile('owner-pro', {
       name: 'Priya',
       phone: '9876543211',

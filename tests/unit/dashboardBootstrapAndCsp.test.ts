@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -64,6 +64,12 @@ function makeBootstrapRequest(cookie?: string): NextRequest {
 }
 
 describe('GET /api/owners/bootstrap', () => {
+  let GET: (req: NextRequest) => Promise<Response>;
+
+  beforeAll(async () => {
+    ({ GET } = await import('@/app/api/owners/bootstrap/route'));
+  }, 15_000);
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getProfile.mockResolvedValue({ id: 'owner-1', pgName: 'Test PG' });
@@ -74,7 +80,6 @@ describe('GET /api/owners/bootstrap', () => {
   });
 
   it('returns all bootstrap data and private no-store cache headers on success', async () => {
-    const { GET } = await import('@/app/api/owners/bootstrap/route');
     const res = await GET(makeBootstrapRequest('cookie:owner-1:owner'));
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
@@ -93,7 +98,6 @@ describe('GET /api/owners/bootstrap', () => {
     mocks.listRentRecords.mockRejectedValue(new Error('9 FAILED_PRECONDITION: The query requires an index'));
     mocks.getOwnerSummary.mockRejectedValue(new Error('9 FAILED_PRECONDITION: The query requires an index'));
 
-    const { GET } = await import('@/app/api/owners/bootstrap/route');
     const res = await GET(makeBootstrapRequest('cookie:owner-1:owner'));
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -107,7 +111,6 @@ describe('GET /api/owners/bootstrap', () => {
   });
 
   it('rejects unauthenticated requests with 401 and wrong role with 403', async () => {
-    const { GET } = await import('@/app/api/owners/bootstrap/route');
     const unauthed = await GET(makeBootstrapRequest());
     expect(unauthed.status).toBe(401);
 
@@ -117,7 +120,6 @@ describe('GET /api/owners/bootstrap', () => {
 
   it('still returns 500 when the core owner profile lookup itself fails', async () => {
     mocks.getProfile.mockRejectedValue(new Error('Firestore unavailable'));
-    const { GET } = await import('@/app/api/owners/bootstrap/route');
     const res = await GET(makeBootstrapRequest('cookie:owner-1:owner'));
     expect(res.status).toBe(500);
   });
