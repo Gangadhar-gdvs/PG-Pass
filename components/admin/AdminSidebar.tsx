@@ -21,6 +21,7 @@ export function AdminSidebar({
   collapsed,
   onToggleCollapse,
   showDirectoryItem = true,
+  directoryCount,
 }: {
   tabs: AdminTabDef[];
   activeTab: AdminTab;
@@ -31,6 +32,7 @@ export function AdminSidebar({
   collapsed: boolean;
   onToggleCollapse: () => void;
   showDirectoryItem?: boolean;
+  directoryCount?: number | string;
 }) {
   return (
     <aside
@@ -136,6 +138,11 @@ export function AdminSidebar({
                       >
                         PG Directory
                       </span>
+                      {!collapsed && directoryCount !== undefined && (
+                        <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand-100 px-1.5 text-[10.5px] font-bold text-brand-700 font-mono-numbers">
+                          {directoryCount}
+                        </span>
+                      )}
                     </button>
                   )}
                 </React.Fragment>

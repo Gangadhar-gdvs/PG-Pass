@@ -1,7 +1,7 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
 import { Owner, Bed, Tenant, RentRecord, Timestampish } from '@/types';
-import { getCurrentPeriod, tsToMillis, todayIST } from '@/lib/utils';
+import { getCurrentPeriod, tsToMillis } from '@/lib/utils';
 import { ACCOUNT_STATUS } from '@/lib/constants/status';
 import type {
   DocumentData,
@@ -72,32 +72,23 @@ export interface SuperAdminPlatformOverview {
  * PGs this should read a precomputed nightly `metrics/{date}` document instead.
  */
 /**
- * Platform totals, read from the precomputed nightly `metrics/{date}` doc so the
- * admin HUD is O(1) regardless of platform size. Falls back to `count()`
- * aggregations (still cheap — no document payloads) if today's metrics doc
- * hasn't been written yet.
+ * Live platform totals via zero-payload `count()` aggregations for paginated
+ * platforms (when page 1 already loaded every owner, `getPlatformOverview`
+ * derives exact counts directly from `allPgs` instead of querying again).
+ *
+ * We intentionally do NOT read `metrics/{today}` here: the nightly cron writes
+ * that snapshot once at 00:30 IST, which froze `Total PGs` / `Total Beds` /
+ * `Active Residents` at stale 00:30 AM numbers all day whenever owners signed up
+ * or updated inventory during the day.
  */
-async function getPlatformTotals(): Promise<{
+async function getPlatformTotalsFromAggregations(): Promise<{
   platformTotalPgs: number;
   platformTotalBeds: number;
   platformTotalResidents: number;
 }> {
-  const today = todayIST(); // same IST day key the metrics cron writes
-  const metricsSnap = await adminDb.collection('metrics').doc(today).get();
-  if (metricsSnap.exists) {
-    const m = metricsSnap.data() || {};
-    return {
-      platformTotalPgs: m.activeOwnersCount ?? 0,
-      platformTotalBeds: m.totalBedsCount ?? 0,
-      platformTotalResidents: m.activeResidentsCount ?? 0,
-    };
-  }
-  // Fallback: aggregation counts (zero doc reads). Mirror the cron's filters
-  // exactly (active owners, non-deleted tenants) so the "Total PGs" number is
-  // consistent whether or not today's metrics doc has been written yet.
   const [ownersAgg, bedsAgg, tenantsAgg] = await Promise.all([
     adminDb.collection('owners').where('accountStatus', '==', ACCOUNT_STATUS.ACTIVE).count().get(),
-    adminDb.collection('beds').count().get(),
+    adminDb.collection('beds').where('deletedAt', '==', null).count().get(),
     adminDb.collection('tenants').where('deletedAt', '==', null).count().get(),
   ]);
   return {
@@ -153,28 +144,28 @@ export async function getPlatformOverview(
   const period = getCurrentPeriod();
   const safeSize = Math.min(Math.max(pageSize, 1), 100);
 
-  // 1. Platform totals (precomputed) + a bounded page of owners, concurrently.
-  const [totals, ownersPage] = await Promise.all([
-    getPlatformTotals(),
-    (async () => {
-      // Order by document id (`__name__`) — always present, so NO owner is
-      // silently excluded (an `orderBy('createdAt')` would drop legacy docs that
-      // predate that field). Gives stable cursor pagination.
-      let q = adminDb.collection('owners').orderBy('__name__').limit(safeSize);
-      if (cursor) q = q.startAfter(cursor);
-      return q.get();
-    })(),
-  ]);
+  // 1. Load a bounded page of owners ordered by document id (`__name__`), which
+  //    is always present so NO owner is silently excluded.
+  let q = adminDb.collection('owners').orderBy('__name__').limit(safeSize);
+  if (cursor) q = q.startAfter(cursor);
+  const ownersPage = await q.get();
 
   const owners = ownersPage.docs.map((d) => toAdminOwner({ ...d.data(), id: d.id }).owner);
   const nextCursor =
     owners.length === safeSize ? owners[owners.length - 1].id : null;
+  const hasAllOwnersOnFirstPage = !cursor && nextCursor === null;
+
+  const totalsPromise = hasAllOwnersOnFirstPage
+    ? Promise.resolve(null)
+    : getPlatformTotalsFromAggregations();
 
   // 2. For ONLY the owners on this page, load their beds/tenants/records/staff
   //    via per-owner queries in parallel. This is O(pageSize) targeted queries,
   //    not a full-collection scan.
-  const allPgs: SuperAdminPgOverview[] = await Promise.all(
-    owners.map(async (owner) => {
+  const [totalsAgg, allPgs] = await Promise.all([
+    totalsPromise,
+    Promise.all(
+      owners.map(async (owner): Promise<SuperAdminPgOverview> => {
       const [bedsSnap, tenantsSnap, recordsSnap, staffSnap] = await Promise.all([
         adminDb.collection('beds').where('ownerId', '==', owner.id).where('deletedAt', '==', null).limit(500).get(),
         adminDb.collection('tenants').where('ownerId', '==', owner.id).where('deletedAt', '==', null).limit(500).get(),
@@ -249,12 +240,22 @@ export async function getPlatformOverview(
       staff: pgStaff,
     };
     })
-  );
+    ),
+  ]);
+
+  // When page 1 holds every owner on the platform, compute live totals directly
+  // from `allPgs` (accurate even for owners missing `accountStatus` and always
+  // in sync with PG Directory). When paginated, use the live `count()` totals.
+  const totals = totalsAgg ?? {
+    platformTotalPgs: allPgs.filter(
+      (p) => !p.setupPending && p.owner.accountStatus !== ACCOUNT_STATUS.SUSPENDED
+    ).length,
+    platformTotalBeds: allPgs.reduce((acc, p) => acc + p.totalBeds, 0),
+    platformTotalResidents: allPgs.reduce((acc, p) => acc + p.tenantsCount, 0),
+  };
 
   return {
     allPgs,
-    // Platform totals come from the precomputed metrics (whole platform), NOT
-    // from this page of owners.
     platformTotalPgs: totals.platformTotalPgs,
     platformTotalBeds: totals.platformTotalBeds,
     platformTotalResidents: totals.platformTotalResidents,

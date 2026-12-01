@@ -73,6 +73,22 @@ export class OwnersService {
     }
 
     // Update existing profile (immutable fields: plan, accountStatus, limits, nextReceiptSeq).
+    // `sessionRegistry` and `ownerAvatar` create a minimal `owners/{uid}` stub before
+    // onboarding completes, so initialize any missing onboarding defaults without
+    // overwriting already-provisioned values.
+    const existingData = existing.data() as Partial<Owner> | undefined;
+    const onboardingDefaults: Partial<Owner> = {
+      id: ownerId,
+      ...(existingData?.accountStatus ? {} : { accountStatus: ACCOUNT_STATUS.ACTIVE }),
+      ...(existingData?.plan ? {} : { plan: PLAN_TIER.FREE }),
+      ...(existingData?.maxBeds !== undefined ? {} : { maxBeds: FREE_MAX_BEDS }),
+      ...(existingData?.maxTenants !== undefined ? {} : { maxTenants: FREE_MAX_BEDS }),
+      ...(existingData?.maxPhotos !== undefined ? {} : { maxPhotos: FREE_MAX_PHOTOS }),
+      ...(existingData?.maxStaff !== undefined ? {} : { maxStaff: FREE_MAX_STAFF }),
+      ...(existingData?.nextReceiptSeq !== undefined ? {} : { nextReceiptSeq: 0 }),
+      ...(existingData?.createdAt ? {} : { createdAt: Timestamp.now() }),
+    };
+
     // Guard every .trim() against undefined — the admin act-as-owner path may
     // merge a partial profile where a never-set field is undefined.
     // Service-layer bounds (authoritative — holds even if a caller skips Zod):
@@ -83,6 +99,7 @@ export class OwnersService {
       return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
     };
     const updateData: Partial<Owner> = {
+      ...onboardingDefaults,
       name: cap(data.name, 80),
       phone: cap(data.phone, 15),
       pgName: cap(data.pgName, 80),

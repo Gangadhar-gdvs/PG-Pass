@@ -848,6 +848,7 @@ export default function SuperAdminPortalPage() {
         collapsed={sidebarCollapsed}
         onToggleCollapse={toggleSidebarCollapsed}
         showDirectoryItem={can('platform.view')}
+        directoryCount={stats ? `${allPgs.length}${stats.nextCursor ? '+' : ''}` : undefined}
       />
 
       <div className="min-w-0 flex-1 flex flex-col">
@@ -1410,7 +1411,9 @@ export default function SuperAdminPortalPage() {
                       icon="building"
                       action={
                         <span className="chip shrink-0 font-mono-numbers">
-                          {allPgs.length}
+                          {searchQuery.trim()
+                            ? `${filteredPgs.length}/${allPgs.length}`
+                            : allPgs.length}
                           {stats?.nextCursor ? '+' : ''}
                         </span>
                       }
@@ -1460,7 +1463,7 @@ export default function SuperAdminPortalPage() {
                                   <span className="text-faint" aria-hidden="true">
                                     •
                                   </span>
-                                  <span className="text-success-ink">{pg.tenants.length} occupied</span>
+                                  <span className="text-success-ink">{pg.occupiedBeds} occupied</span>
                                 </span>
                               </div>
                               {pg.owner.accountStatus === 'suspended' && <Badge variant="danger">Suspended</Badge>}
@@ -1535,7 +1538,7 @@ export default function SuperAdminPortalPage() {
                             <div className="well px-3.5 py-2.5">
                               <span className="block text-xs font-semibold text-muted">Occupied / units</span>
                               <span className="block text-base font-extrabold text-success-ink font-mono-numbers">
-                                {selectedPg.tenants.length} / {selectedPg.beds.length}
+                                {selectedPg.occupiedBeds} / {selectedPg.beds.length}
                               </span>
                             </div>
                           </div>
