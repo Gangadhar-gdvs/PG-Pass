@@ -102,7 +102,7 @@ export default function OwnerDashboardPage() {
 
   const [owner, setOwner] = useState<Owner | null>(null);
   const [loadingOwner, setLoadingOwner] = useState(true);
-  const [ownerError, setOwnerError] = useState(false);
+  const [ownerError, setOwnerError] = useState<'network' | 'server' | null>(null);
   // One-shot server bootstrap (profile + beds + tenants + rent + summary in a
   // single round-trip) that seeds the first paint so the dashboard shows real
   // data immediately instead of waiting on the cold Firestore Listen handshake.
@@ -246,7 +246,7 @@ export default function OwnerDashboardPage() {
         return;
       }
       setLoadingOwner(true);
-      setOwnerError(false);
+      setOwnerError(null);
 
       // Fail fast instead of spinning forever if the API/Firebase is unreachable.
       const controller = new AbortController();
@@ -273,9 +273,9 @@ export default function OwnerDashboardPage() {
         // No profile yet → first-time onboarding (wizard). Not an error.
         setOwner(data.profile ?? null);
         setBootstrap({
-          beds: data.beds || [],
-          tenants: data.tenants || [],
-          rentRecords: data.rentRecords || [],
+          beds: data.beds,
+          tenants: data.tenants,
+          rentRecords: data.rentRecords,
         });
         if (data.rentRecords) setRentRecords(data.rentRecords);
         if (data.summary) setSummary(data.summary);
@@ -300,7 +300,11 @@ export default function OwnerDashboardPage() {
           return;
         }
         console.error('Error fetching owner profile:', e);
-        setOwnerError(true);
+        const isNetworkOrTimeout =
+          (e instanceof Error && e.name === 'AbortError') ||
+          (e instanceof TypeError &&
+            /failed to fetch|load failed|networkerror|network request failed/i.test(e.message));
+        setOwnerError(isNetworkOrTimeout ? 'network' : 'server');
       } finally {
         clearTimeout(timeout);
         if (isCurrent()) setLoadingOwner(false);
@@ -633,13 +637,19 @@ export default function OwnerDashboardPage() {
   // ---------------- LOAD FAILURE (never spin forever) ----------------
   const noResidentAccess = tenantsError === 'permission-denied' || rentDenied;
   if (ownerError || bedsError || (tenantsError && tenantsError !== 'permission-denied') || rentError) {
+    const isServerOnlyError =
+      ownerError === 'server' && !bedsError && !(tenantsError && tenantsError !== 'permission-denied') && !rentError;
     return (
       <div className="mx-auto max-w-xl py-6">
         <div className="app-card">
           <EmptyState
             icon3d="alert"
             title="Couldn’t load your dashboard"
-            description="We couldn’t reach the server in time. This is usually a temporary connection issue. Please check your internet and try again."
+            description={
+              isServerOnlyError
+                ? 'We hit a temporary server issue while loading your dashboard. Please try again in a moment.'
+                : 'We couldn’t reach the server in time. This is usually a temporary connection issue. Please check your internet and try again.'
+            }
             action={
               <Button
                 onClick={() => {
@@ -652,7 +662,7 @@ export default function OwnerDashboardPage() {
                   if (typeof window !== 'undefined') {
                     window.location.reload();
                   } else {
-                    setOwnerError(false);
+                    setOwnerError(null);
                     reloadOwner();
                   }
                 }}

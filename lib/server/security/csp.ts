@@ -3,10 +3,17 @@ import { env } from '@/lib/env';
 
 export function buildCsp(_nonce: string): string {
   const b2Host = env.B2_S3_HOST || 'localhost:9000';
+  const b2Bucket = env.B2_BUCKET?.trim();
   const authDomain = env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'localhost';
 
-  // Support both http and https for b2Host and authDomain when developing locally
-  const b2Origins = `https://${b2Host} http://${b2Host}`;
+  // Support both path-style (https://<host>/<bucket>/...) and virtual-hosted-style
+  // (https://<bucket>.<host>/...) presigned URLs emitted by @aws-sdk/s3-request-presigner.
+  const b2VirtualHost = b2Bucket && !b2Host.startsWith(`${b2Bucket}.`) ? `${b2Bucket}.${b2Host}` : '';
+  const b2Origins = [
+    `https://${b2Host}`,
+    `http://${b2Host}`,
+    ...(b2VirtualHost ? [`https://${b2VirtualHost}`, `http://${b2VirtualHost}`] : []),
+  ].join(' ');
   const authOrigins = `https://${authDomain} http://${authDomain}`;
 
   // Allow essential scripts for Next.js hydration chunks, inline initialization,

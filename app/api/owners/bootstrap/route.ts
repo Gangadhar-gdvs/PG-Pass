@@ -6,7 +6,23 @@ import { bedsService } from '@/lib/server/services/beds.service';
 import { tenantsService } from '@/lib/server/services/tenants.service';
 import { rentService } from '@/lib/server/services/rent.service';
 import { summaryService } from '@/lib/server/services/summary.service';
-import { getCurrentPeriod } from '@/lib/utils';
+import { errorMessage, getCurrentPeriod } from '@/lib/utils';
+
+/**
+ * Isolate non-profile bootstrap sub-queries so a missing or still-building
+ * Firestore composite index never 500s the whole dashboard load — the client's
+ * real-time `onSnapshot` listeners do not require `orderBy` composite indexes
+ * and reconcile the lists automatically.
+ */
+function degradeSubQuery<T>(label: string, promise: Promise<T>): Promise<T | undefined> {
+  return promise.catch((err: unknown) => {
+    console.warn(
+      `bootstrap: ${label} failed, degrading to live listener:`,
+      errorMessage(err, 'unknown error')
+    );
+    return undefined;
+  });
+}
 
 /**
  * ONE-SHOT dashboard bootstrap. Returns every piece of data the owner home needs
@@ -31,9 +47,9 @@ export const GET = withErrorHandler(
 
       const [profile, beds, tenants, rentRecords, summary] = await Promise.all([
         ownersService.getProfile(ownerId),
-        bedsService.listBeds(ownerId, 100),
-        tenantsService.listTenants(ownerId, false, 100),
-        rentService.listRentRecords(ownerId, period, undefined, 100),
+        degradeSubQuery('listBeds', bedsService.listBeds(ownerId, 100)),
+        degradeSubQuery('listTenants', tenantsService.listTenants(ownerId, false, 100)),
+        degradeSubQuery('listRentRecords', rentService.listRentRecords(ownerId, period, undefined, 100)),
         summaryService.getOwnerSummary(ownerId, propertyId).catch(() => null),
       ]);
 
