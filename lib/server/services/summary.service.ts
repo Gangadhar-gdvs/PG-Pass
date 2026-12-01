@@ -62,6 +62,8 @@ export class SummaryService {
       vacantPotentialAgg,
       paidAgg,
       pendingAgg,
+      maintenanceAgg,
+      maintenancePotentialAgg,
     ] = await Promise.all([
       bedsBase().count().get(),
       bedsBase().aggregate({ sum: AggregateField.sum('monthlyRent') }).get(),
@@ -72,11 +74,19 @@ export class SummaryService {
         .get(),
       rentBase().where('status', '==', RENT_STATUS.PAID).count().get(),
       rentBase().where('status', '==', RENT_STATUS.PENDING).count().get(),
+      // Same query shapes as the vacant count/sum (covered by the existing indexes).
+      bedsBase().where('status', '==', BED_STATUS.MAINTENANCE).count().get(),
+      bedsBase()
+        .where('status', '==', BED_STATUS.MAINTENANCE)
+        .aggregate({ sum: AggregateField.sum('monthlyRent') })
+        .get(),
     ]);
 
     const totalBeds = totalAgg.data().count;
     const vacantBeds = vacantAgg.data().count;
-    const occupiedBeds = Math.max(0, totalBeds - vacantBeds);
+    // Beds under maintenance are neither occupied nor available.
+    const maintenanceBeds = maintenanceAgg.data().count;
+    const occupiedBeds = Math.max(0, totalBeds - vacantBeds - maintenanceBeds);
     const occupancyRate = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
     const monthlyPotential = Math.round(totalPotentialAgg.data().sum || 0);
     const vacantPotential = Math.round(vacantPotentialAgg.data().sum || 0);
@@ -87,7 +97,10 @@ export class SummaryService {
       vacantBeds,
       occupancyRate,
       monthlyPotential,
-      occupiedPotential: Math.max(0, monthlyPotential - vacantPotential),
+      occupiedPotential: Math.max(
+        0,
+        monthlyPotential - vacantPotential - Math.round(maintenancePotentialAgg.data().sum || 0)
+      ),
       period,
       paidRecords: paidAgg.data().count,
       pendingRecords: pendingAgg.data().count,

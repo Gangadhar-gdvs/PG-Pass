@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
-import { FieldValue } from 'firebase-admin/firestore';
 import type { FakeDb } from './helpers/fakeFirestore';
 import {
   ADMIN_SESSION_COOKIE_NAME,
@@ -345,8 +344,8 @@ describe('/api/auth/session multi-panel isolation', () => {
     expect(ownerLogout.cookies.get(ADMIN_SESSION_COOKIE_NAME)).toBeUndefined();
     expect(ownerLogout.cookies.get(RESIDENT_SESSION_COOKIE_NAME)).toBeUndefined();
     expect(revokedUids).toEqual(['owner1']);
-    expect((await db.collection('owners').doc('owner1').get()).data()?.currentSessionId).toEqual(
-      FieldValue.delete()
+    expect((await db.collection('owners').doc('owner1').get()).data()?.currentSessionId).toMatch(
+      /^loggedout:/ // logout tombstone: every old cookie for this account is dead
     );
     expect((await db.collection('residents').doc('res1').get()).data()?.currentSessionId).toBe(
       jar[RESIDENT_SESSION_ID_COOKIE_NAME]
@@ -376,8 +375,8 @@ describe('/api/auth/session multi-panel isolation', () => {
     expect(resLogout.cookies.get(ADMIN_SESSION_COOKIE_NAME)).toBeUndefined();
     expect(resLogout.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
     expect(revokedUids).toEqual(['res1']);
-    expect((await db.collection('residents').doc('res1').get()).data()?.currentSessionId).toEqual(
-      FieldValue.delete()
+    expect((await db.collection('residents').doc('res1').get()).data()?.currentSessionId).toMatch(
+      /^loggedout:/ // logout tombstone: every old cookie for this account is dead
     );
   });
 
@@ -473,8 +472,8 @@ describe('/api/auth/session multi-panel isolation', () => {
     expect((await db.collection('owners').doc('owner1').get()).data()?.currentSessionId).toBe(
       jar[o1Cookies.sid]
     );
-    expect((await db.collection('owners').doc('owner2').get()).data()?.currentSessionId).toEqual(
-      FieldValue.delete()
+    expect((await db.collection('owners').doc('owner2').get()).data()?.currentSessionId).toMatch(
+      /^loggedout:/ // logout tombstone: every old cookie for this account is dead
     );
     expect((await db.collection('residents').doc('res2').get()).data()?.currentSessionId).toBe(
       jar[r2Cookies.sid]

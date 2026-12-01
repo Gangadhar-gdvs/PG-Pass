@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost, apiDelete } from '@/lib/client/api';
@@ -44,7 +45,8 @@ const CAT_VISUAL: Record<string, { icon: Icon3DName; tint: Tint }> = {
 const visualFor = (category: string) => CAT_VISUAL[category] || CAT_VISUAL.other;
 
 export default function ExpensesPage() {
-  const { ownerId } = useOwnerSession();
+  const { ownerId, role } = useOwnerSession();
+  const [askConfirm, confirmDialog] = useConfirm();
 
   const [category, setCategory] = useState('utilities');
   const [amount, setAmount] = useState('');
@@ -59,7 +61,7 @@ export default function ExpensesPage() {
   // Loads list + server month total through the shared hook: a 403 surfaces as
   // `denied` ("no access"), any other failure as `error` (message + Retry) — no
   // more silently-empty ledger on a network/500 error.
-  const { data, loading, error, denied, reload } = useAsyncData(
+  const { data, loading, error, denied, deniedCode, reload } = useAsyncData(
     () => fetchJson<{ expenses?: Expense[]; total?: number }>('/api/expenses'),
     [ownerId],
     { enabled: !!ownerId }
@@ -97,6 +99,12 @@ export default function ExpensesPage() {
 
   const remove = async (id: string) => {
     if (busyId) return;
+    const ok = await askConfirm({
+      title: 'Delete this expense?',
+      message: 'It will be removed from your expense ledger and this month’s totals.',
+      confirmLabel: 'Delete expense',
+    });
+    if (!ok) return;
     setBusyId(id);
     try {
       await apiDelete(`/api/expenses/${id}`);
@@ -130,8 +138,14 @@ export default function ExpensesPage() {
           <EmptyState
             icon3d="wallet-orange"
             tint="peach"
-            title="No access to expenses"
-            description="Your staff account doesn't include expense access. Ask the PG owner to grant the Expenses permission."
+            title={deniedCode === 'FEATURE_DISABLED' ? 'Expenses are turned off for your PG' : 'No access to expenses'}
+            description={
+              deniedCode === 'FEATURE_DISABLED'
+                ? 'This feature is turned off for your PG — contact PGPass support to turn it on.'
+                : role === 'staff'
+                  ? "Your staff account doesn't include expense access. Ask the PG owner to grant the Expenses permission."
+                  : "You can't open expenses right now. Please contact PGPass support."
+            }
           />
         </div>
       </div>
@@ -149,6 +163,7 @@ export default function ExpensesPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         icon="wallet-orange"
         tint="peach"

@@ -13,7 +13,20 @@ export const GET = withErrorHandler(
       const notices = await noticesService.listForViewer(tenant.ownerId, 'residents', {
         roomNumber: tenant.roomNumber,
       });
-      return NextResponse.json({ notices });
+      // Explicit DTO — never the raw doc (createdByName is the owner's login
+      // email; createdBy / readBy are internal uids).
+      return NextResponse.json({
+        notices: notices.map((n) => ({
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          pinned: !!n.pinned,
+          roomNumber: n.roomNumber,
+          publishedAt: n.publishedAt ?? null,
+          expiresAt: n.expiresAt ?? null,
+          createdAt: n.createdAt ?? null,
+        })),
+      });
     },
     { roles: ['resident', 'tenant'] }
   )

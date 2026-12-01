@@ -11,6 +11,13 @@ test.describe('signed out', () => {
     await expect(page.getByRole('region', { name: 'Bed inventory' })).toHaveCount(0);
   });
 
+  test('/beds redirects to /login', async ({ page }) => {
+    await page.goto('/beds');
+    await expect(page).toHaveURL(/\/login\?from=%2Fbeds$/);
+    await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Bed inventory' })).toHaveCount(0);
+  });
+
   test('owner and admin APIs reject requests without a session (401)', async ({ request }) => {
     for (const path of ['/api/tenants', '/api/maintenance', '/api/admin/overview']) {
       expect((await request.get(path)).status(), path).toBe(401);
@@ -40,13 +47,17 @@ test.describe('owner session', () => {
 });
 
 test.describe('resident', () => {
-  test('resident account is sent to the resident app and refused by /dashboard + owner APIs', async ({ page }) => {
+  test('resident account is sent to the resident app and refused by /dashboard, /beds + owner APIs', async ({ page }) => {
     await page.goto('/login');
     await signInViaForm(page, { email: RESIDENT_ACCOUNT.email });
     await page.waitForURL('**/resident/home');
 
     await page.goto('/dashboard');
     await expect(page).not.toHaveURL(/\/dashboard/);
+    await expect(page.getByRole('region', { name: 'Bed inventory' })).toHaveCount(0);
+
+    await page.goto('/beds');
+    await expect(page).not.toHaveURL(/\/beds/);
     await expect(page.getByRole('region', { name: 'Bed inventory' })).toHaveCount(0);
 
     for (const path of ['/api/tenants', '/api/maintenance', '/api/admin/overview']) {

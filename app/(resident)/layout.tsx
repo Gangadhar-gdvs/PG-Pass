@@ -23,5 +23,9 @@ export default async function ResidentLayout({
   if (!user || user.role !== 'resident') {
     redirect('/resident/login');
   }
-  return <ResidentShell slot={user.slot}>{children}</ResidentShell>;
+  return (
+    <ResidentShell slot={user.slot} uid={user.uid}>
+      {children}
+    </ResidentShell>
+  );
 }

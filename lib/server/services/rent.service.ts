@@ -13,7 +13,7 @@ import { userNotificationsService } from './userNotifications.service';
 import { residentEmailService } from './residentEmail.service';
 import { brandedEmail, escapeHtml } from '../email/brandedEmail';
 import { sendFromOwnerGmail } from './gmail.service';
-import { errorMessage, normalizePhone, formatCurrency, getCurrentPeriod, tsToMillis } from '@/lib/utils';
+import { errorMessage, formatCurrency, getCurrentPeriod, tsToMillis } from '@/lib/utils';
 import { hashUtr } from '../security/tokens';
 import { Timestamp, Transaction, DocumentReference } from 'firebase-admin/firestore';
 
@@ -109,6 +109,10 @@ export class RentService {
       .collection('rent_records')
       .where('ownerId', '==', ownerId)
       .where('status', 'in', [RENT_STATUS.PENDING, RENT_STATUS.VERIFY])
+      // Only bills whose due date has passed, OLDEST first, so the limit keeps
+      // the longest-standing debts (index: ownerId, status, dueDate).
+      .where('dueDate', '<=', todayIso)
+      .orderBy('dueDate', 'asc')
       .limit(safeLimit)
       .get();
 
@@ -127,7 +131,9 @@ export class RentService {
         const outstandingPaise = Math.max(0, due - paid) + lateFeePaise;
         return { ...r, daysOverdue, lateFeePaise, outstandingPaise };
       })
-      .filter((r) => r.daysOverdue > 0 || (r.amountDuePaise ?? 0) > (r.amountPaidPaise ?? 0))
+      // Overdue = past its due date AND something still unpaid. A bill that
+      // isn't due yet (next month's pre-generated roll) is never "overdue".
+      .filter((r) => r.daysOverdue > 0 && (r.amountDuePaise ?? 0) > (r.amountPaidPaise ?? 0))
       .sort((a, b) => b.daysOverdue - a.daysOverdue);
 
     return rows;
@@ -234,7 +240,13 @@ export class RentService {
     ownerId: string,
     recordId: string,
     confirmedBy: string,
-    params: { paymentReference?: string; skipNotify?: boolean } = {}
+    params: {
+      paymentReference?: string;
+      /** Used only when the record has no reference yet (bulk confirm must not
+       *  overwrite the resident's own UTR with a generic label). */
+      fallbackReference?: string;
+      skipNotify?: boolean;
+    } = {}
   ): Promise<RentRecord> {
     const recordRef = adminDb.collection('rent_records').doc(recordId);
     const ownerRef = adminDb.collection('owners').doc(ownerId);
@@ -256,23 +268,33 @@ export class RentService {
       if (recordData.status === RENT_STATUS.PAID) {
         throw new AppError(400, 'This rent record is already verified and marked paid');
       }
+      if (recordData.status === RENT_STATUS.CANCELLED) {
+        throw new AppError(400, 'This bill was cancelled (the resident had moved out), so it cannot be marked paid.');
+      }
 
       // Receipt numbers are PER PROPERTY. The counter lives on the
       // properties/{propertyId} doc; for legacy data without a materialized
       // property doc we fall back to the owner's nextReceiptSeq (primary
       // property == ownerId), keeping single-PG owners working unchanged.
-      const nextSeq = await this.nextReceiptSeqInTxn(
-        transaction,
-        ownerId,
-        recordData.propertyId || ownerId,
-        ownerRef,
-        now
-      );
+      // A bill re-opened after it was paid (e.g. a utility share added) keeps
+      // the receipt number the resident already holds — never orphan it.
+      const nextSeq =
+        recordData.receiptNumber ??
+        (await this.nextReceiptSeqInTxn(
+          transaction,
+          ownerId,
+          recordData.propertyId || ownerId,
+          ownerRef,
+          now
+        ));
 
       // Update rent record
       const updatePayload: Partial<RentRecord> = {
         status: RENT_STATUS.PAID,
         amountPaidPaise: recordData.amountDuePaise,
+        // What was already paid before this settlement — a reversal restores
+        // exactly this, so earlier part-payments are never wiped.
+        paidBeforeSettlePaise: recordData.amountPaidPaise ?? 0,
         receiptNumber: nextSeq,
         confirmedAt: now,
         confirmedBy,
@@ -281,6 +303,8 @@ export class RentService {
 
       if (params.paymentReference) {
         updatePayload.paymentReference = params.paymentReference;
+      } else if (params.fallbackReference && !recordData.paymentReference) {
+        updatePayload.paymentReference = params.fallbackReference;
       }
 
       transaction.update(recordRef, updatePayload);
@@ -317,7 +341,9 @@ export class RentService {
   private async notifyResidentPaid(record: RentRecord): Promise<void> {
     try {
       const tenantSnap = await adminDb.collection('tenants').doc(record.tenantId).get();
-      const tenant = tenantSnap.data() as { phone?: string; email?: string; name?: string } | undefined;
+      const tenant = tenantSnap.data() as
+        | { phone?: string; email?: string; name?: string; residentUid?: string }
+        | undefined;
       const phone = tenant?.phone;
       const title = 'Rent payment confirmed';
       const body = `Your rent for ${record.period} has been marked paid. Receipt REC-${String(
@@ -330,6 +356,7 @@ export class RentService {
         ownerId: record.ownerId,
         tenantEmail: tenant?.email,
         tenantPhone: phone,
+        residentUid: tenant?.residentUid,
         tenantName: tenant?.name || record.tenantName || 'Resident',
         period: record.period || '',
         receiptNumber: record.receiptNumber,
@@ -337,8 +364,7 @@ export class RentService {
       });
 
       // Push + in-app notification only reach a registered resident account.
-      if (!phone) return;
-      const uid = await residentsService.uidForPhone(phone);
+      const uid = tenant ? await residentsService.uidForTenant(tenant) : null;
       if (!uid) return;
       await pushService.sendToUser(uid, {
         title,
@@ -391,12 +417,18 @@ export class RentService {
       if (recordData.status === RENT_STATUS.PAID) {
         throw new AppError(400, 'This rent record is already fully paid');
       }
+      if (recordData.status === RENT_STATUS.CANCELLED) {
+        throw new AppError(400, 'This bill was cancelled (the resident had moved out), so no payment can be recorded on it.');
+      }
 
       const due = recordData.amountDuePaise ?? 0;
       const alreadyPaid = recordData.amountPaidPaise ?? 0;
       const remaining = Math.max(0, due - alreadyPaid);
+      if (remaining === 0) {
+        throw new AppError(400, 'Nothing is left to pay on this bill. Use “Confirm payment” to mark it paid.');
+      }
       // Reject overpayment rather than silently losing the excess.
-      if (params.amountPaise > remaining && remaining > 0) {
+      if (params.amountPaise > remaining) {
         throw new AppError(
           400,
           `Amount exceeds what's due. Only ₹${Math.round(remaining / 100)} remains on this rent.`
@@ -414,15 +446,19 @@ export class RentService {
       }
 
       if (fullyPaid) {
-        // Assign a per-property receipt number atomically, mirroring confirmRent.
-        const nextSeq = await this.nextReceiptSeqInTxn(
-          transaction,
-          ownerId,
-          recordData.propertyId || ownerId,
-          ownerRef,
-          now
-        );
+        // Assign a per-property receipt number atomically, mirroring confirmRent
+        // (a re-opened bill keeps the number already issued).
+        const nextSeq =
+          recordData.receiptNumber ??
+          (await this.nextReceiptSeqInTxn(
+            transaction,
+            ownerId,
+            recordData.propertyId || ownerId,
+            ownerRef,
+            now
+          ));
         updatePayload.status = RENT_STATUS.PAID;
+        updatePayload.paidBeforeSettlePaise = alreadyPaid;
         updatePayload.receiptNumber = nextSeq;
         updatePayload.confirmedAt = now;
         updatePayload.confirmedBy = confirmedBy;
@@ -473,7 +509,7 @@ export class RentService {
     for (const id of unique) {
       try {
         const rec = await this.confirmRent(ownerId, id, confirmedBy, {
-          paymentReference: 'Bulk confirmation',
+          fallbackReference: 'Bulk confirmation',
           skipNotify: true,
         });
         confirmed.push(id);
@@ -564,6 +600,9 @@ export class RentService {
       if (rentData.status === RENT_STATUS.PAID) {
         throw new AppError(400, 'This rent record has already been marked as paid');
       }
+      if (rentData.status === RENT_STATUS.CANCELLED) {
+        throw new AppError(400, 'This bill has been cancelled — nothing is due on it.');
+      }
 
       transaction.set(utrClaimRef, {
         ownerId,
@@ -612,14 +651,14 @@ export class RentService {
         const phone = tenantSnap.data()?.phone;
         if (phone) channels.sms = await smsService.send(phone, msg);
 
-        // Email a linked resident account, if one exists for this phone.
-        if (phone) {
-          const resSnap = await adminDb
-            .collection('residents')
-            .where('phone', '==', normalizePhone(String(phone)))
-            .limit(1)
-            .get();
-          const email = resSnap.docs[0]?.data()?.email;
+        // The email the owner entered on the stay, else the email of the
+        // resident account LINKED to that stay (never looked up by phone).
+        {
+          const email =
+            (tenantSnap.data()?.email as string | undefined)?.trim().toLowerCase() ||
+            (await residentsService
+              .emailForTenant({ residentUid: tenantSnap.data()?.residentUid as string | undefined })
+              .catch(() => null));
           if (email) {
             channels.email = await emailService.send({
               to: email,
@@ -665,10 +704,12 @@ export class RentService {
         throw new AppError(400, 'Only paid records can be reversed');
       }
 
-      // Revert status to pending and stamp reversal
+      // Revert to pending, undoing ONLY the settling payment: part-payments
+      // recorded before it stay (legacy records without the field revert to 0).
+      const restoredPaid = Math.max(0, Math.min(data.paidBeforeSettlePaise ?? 0, data.amountDuePaise ?? 0));
       transaction.update(recordRef, {
         status: RENT_STATUS.PENDING,
-        amountPaidPaise: 0,
+        amountPaidPaise: restoredPaid,
         reversedAt: now,
         reversalReason: reversalReason.trim(),
         updatedAt: now,
@@ -684,6 +725,8 @@ export class RentService {
         targetId: recordId,
         reason: reversalReason.trim(),
         previousReceiptNumber: data.receiptNumber || null,
+        previousAmountPaidPaise: data.amountPaidPaise ?? null,
+        restoredAmountPaidPaise: restoredPaid,
         createdAt: now,
       });
     });
@@ -754,15 +797,26 @@ export class RentService {
     if (!canSendReminder(record.lastRemindedAt, Date.now(), params.cooldownMs)) {
       return { outcome: 'throttled', tenantName };
     }
-
-    let phone = '';
-    if (record.tenantId) {
-      const tSnap = await adminDb.collection('tenants').doc(record.tenantId).get();
-      phone = (tSnap.data()?.phone as string) || '';
-      tenantName = (tSnap.data()?.name as string) || tenantName;
+    // Never remind about a settled or cancelled bill (e.g. a moved-out resident).
+    if (record.status === RENT_STATUS.PAID || record.status === RENT_STATUS.CANCELLED) {
+      return { outcome: 'no_email', tenantName };
     }
 
-    const email = phone ? await residentsService.emailForPhone(phone) : null;
+    let residentUid: string | undefined;
+    let stayEmail: string | undefined;
+    if (record.tenantId) {
+      const tSnap = await adminDb.collection('tenants').doc(record.tenantId).get().catch(() => null);
+      residentUid = (tSnap?.data()?.residentUid as string | undefined) || undefined;
+      stayEmail = (tSnap?.data()?.email as string | undefined)?.trim().toLowerCase() || undefined;
+      tenantName = (tSnap?.data()?.name as string) || tenantName;
+    }
+
+    // The email the owner entered on the stay first (reaches residents without
+    // the app), else the LINKED resident account's. A lookup failure skips this
+    // one resident instead of failing the whole bulk send.
+    const email =
+      stayEmail ||
+      (residentUid ? await residentsService.emailForTenant({ residentUid }).catch(() => null) : null);
     if (!email) return { outcome: 'no_email', tenantName };
 
     const outstandingPaise = Math.max(0, (record.amountDuePaise ?? 0) - (record.amountPaidPaise ?? 0));

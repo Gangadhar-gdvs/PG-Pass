@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ui/load-error';
 import {
   HeroHeader,
   PageHeader,
@@ -32,6 +32,8 @@ const RENT_STATUS: Record<string, { badge: BadgeVariant; label: string; icon: Ic
   paid: { badge: 'paid', label: 'Paid', icon: 'check', tint: 'mint' },
   verify: { badge: 'verify', label: 'Verifying', icon: 'clock', tint: 'violet' },
   pending: { badge: 'pending', label: 'Pending', icon: 'alert', tint: 'peach' },
+  // Voided by the PG (e.g. a bill for a month after move-out) — nothing owed.
+  cancelled: { badge: 'neutral', label: 'Cancelled', icon: 'check', tint: 'slate' },
 };
 
 const TICKET_BADGE: Record<string, BadgeVariant> = {
@@ -84,6 +86,7 @@ export default function TenancyDetail() {
   const [data, setData] = useState<TenancyData | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
   const [desc, setDesc] = useState('');
   const [sending, setSending] = useState(false);
@@ -96,14 +99,21 @@ export default function TenancyDetail() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       // Tenancy is primary; notices are best-effort (a failure there doesn't
-      // blank the page).
+      // blank the page). Keep the tenancy failure's reason so the page can
+      // explain it and offer Retry instead of a dead end.
+      let tenancyError: unknown = null;
       const [tenancy, noticeData] = await Promise.all([
-        apiGet<TenancyData>(`/api/resident/tenancy/${tenantId}`).catch(() => null),
+        apiGet<TenancyData>(`/api/resident/tenancy/${tenantId}`).catch((e: unknown) => {
+          tenancyError = e;
+          return null;
+        }),
         apiGet<{ notices?: typeof notices }>(`/api/resident/tenancy/${tenantId}/notices`).catch(() => null),
       ]);
       if (tenancy) setData(tenancy);
+      else if (tenancyError) setLoadError(errorMessage(tenancyError, "Couldn't load this tenancy. Please try again."));
       if (noticeData) setNotices(noticeData.notices || []);
     } finally {
       setLoading(false);
@@ -178,16 +188,15 @@ export default function TenancyDetail() {
           title="My"
           highlight="Tenancy"
         />
-        <div className="app-card p-2">
-          <EmptyState
-            icon3d="alert"
-            title="Could not load this tenancy."
-            action={
-              <Link href="/resident/home" className="btn-soft">
-                <ArrowLeft className="h-4 w-4" /> My PGs
-              </Link>
-            }
-          />
+        <LoadError
+          title="Could not load this tenancy"
+          message={loadError}
+          onRetry={() => void load()}
+        />
+        <div className="flex justify-center">
+          <Link href="/resident/home" className="btn-soft">
+            <ArrowLeft className="h-4 w-4" /> My PGs
+          </Link>
         </div>
       </div>
     );
@@ -238,6 +247,13 @@ export default function TenancyDetail() {
         icon: 'check',
         headline: `Paid for ${periodText}`,
         detail: `${paid} paid${latest.receiptNumber ? ` · REC-${String(latest.receiptNumber).padStart(5, '0')}` : ''}`,
+      };
+    } else if (latest.status === 'cancelled') {
+      banner = {
+        tone: 'brand',
+        icon: 'check',
+        headline: `No rent due for ${periodText}`,
+        detail: 'This bill was cancelled by your PG.',
       };
     } else if (latest.status === 'verify') {
       banner = {

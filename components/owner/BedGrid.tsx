@@ -13,6 +13,7 @@ import { SearchInput } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { FilterChips, SectionHeader } from '@/components/ui/dashboard-kit';
 import { IconBubble } from '@/components/brand/Icon3D';
+import { bedPeriodStatus, type BedPeriodStatus } from './beds/bedStatus';
 
 interface BedGridProps {
   beds: Bed[];
@@ -26,17 +27,35 @@ interface BedGridProps {
   onVacate: (bed: Bed) => void;
   onSelectBed?: (bed: Bed) => void;
   onConfigureRooms?: () => void;
+  /** Status filter to start with (e.g. "vacant" when arriving from Add Resident). */
+  initialStatus?: BedStatusFilter;
+  /** Show "Assign" on vacant beds (owner / Manage residents). Default true. */
+  canAssign?: boolean;
+  /** Show rent shortcuts on the cards (owner / Collect rent). Default true. */
+  canCollect?: boolean;
+  /** Viewer can't read rent — cards show "Occupied", not "No bill". */
+  rentHidden?: boolean;
 }
 
-type StatusFilter = 'all' | 'paid' | 'pending' | 'verify' | 'vacant';
+export type BedStatusFilter = 'all' | 'paid' | 'pending' | 'verify' | 'vacant' | 'maintenance';
 
-const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+const STATUS_OPTIONS: { value: BedStatusFilter; label: string }[] = [
   { value: 'all', label: 'All Statuses' },
   { value: 'pending', label: 'Pending Rent' },
   { value: 'verify', label: 'Proof Verification' },
   { value: 'paid', label: 'Settled' },
   { value: 'vacant', label: 'Available Beds' },
+  { value: 'maintenance', label: 'Under Maintenance' },
 ];
+
+/** Which period status each filter chip keeps. */
+const FILTER_STATUS: Record<Exclude<BedStatusFilter, 'all'>, BedPeriodStatus> = {
+  pending: 'due',
+  verify: 'verify',
+  paid: 'paid',
+  vacant: 'vacant',
+  maintenance: 'maintenance',
+};
 
 /** Rooms ⇄ Beds segmented toggle (pill track like TabBar, with glyphs). */
 function ViewToggle({
@@ -82,12 +101,14 @@ function FloorHeader({
   beds,
   vacant,
   occupied,
+  maintenance,
 }: {
   floor: number;
   rooms: number;
   beds: number;
   vacant: number;
   occupied: number;
+  maintenance: number;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -100,13 +121,18 @@ function FloorHeader({
           </p>
         </div>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="vacant" dot>
           {vacant} Vacant
         </Badge>
         <Badge variant="brand" dot>
           {occupied} Occupied
         </Badge>
+        {maintenance > 0 && (
+          <Badge variant="default" dot>
+            {maintenance} Maintenance
+          </Badge>
+        )}
       </div>
     </div>
   );
@@ -124,12 +150,16 @@ export function BedGrid({
   onVacate,
   onSelectBed,
   onConfigureRooms,
+  initialStatus = 'all',
+  canAssign = true,
+  canCollect = true,
+  rentHidden = false,
 }: BedGridProps) {
   const [selectedFloor, setSelectedFloor] = useState<string>('all');
   // Windowing: in the "all floors" view, render floors incrementally so a large
   // PG (100+ beds) doesn't mount every bed card at once on mobile.
   const [floorsShown, setFloorsShown] = useState(3);
-  const [activeFilter, setActiveFilter] = useState<StatusFilter>('all');
+  const [activeFilter, setActiveFilter] = useState<BedStatusFilter>(initialStatus);
   const [sharingFilter, setSharingFilter] = useState<string>('all');
   const [acFilter, setAcFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -158,46 +188,37 @@ export function BedGrid({
     })),
   ];
 
-  const filteredBeds = beds.filter((b) => {
-    if (selectedFloor !== 'all' && String(b.floor) !== selectedFloor) {
-      return false;
+  // Floor / sharing / climate / search narrow the list first; the status chips
+  // then filter that set (and show how many beds each chip would keep).
+  const q = searchQuery.trim().toLowerCase();
+  const baseBeds = beds.filter((b) => {
+    if (selectedFloor !== 'all' && String(b.floor) !== selectedFloor) return false;
+    if (sharingFilter !== 'all' && b.sharingType !== sharingFilter) return false;
+    if (acFilter === 'ac' && b.acType !== 'ac') return false;
+    if (acFilter === 'non-ac' && b.acType === 'ac') return false;
+    if (q) {
+      return (
+        b.bedLabel.toLowerCase().includes(q) ||
+        (b.tenantName?.toLowerCase().includes(q) ?? false) ||
+        b.roomNumber.toLowerCase().includes(q)
+      );
     }
-
-    // Payment status for the filter comes from the SELECTED month's record
-    // (resolved via the bed's tenant), not the bed's month-agnostic status.
-    // Guests are billed separately (no monthly rent record) so they're excluded
-    // from the paid/pending/verify rent filters entirely.
-    const record = recordFor(b);
-    const isVacant = b.status === 'vacant';
-    const isGuest = b.status === 'guest';
-    const isPaid = record?.status === 'paid';
-    const isVerify = record?.status === 'verify';
-    const isPending = !isVacant && !isGuest && !isPaid && !isVerify;
-
-    if (activeFilter === 'paid' && !isPaid) return false;
-    if (activeFilter === 'verify' && !isVerify) return false;
-    if (activeFilter === 'pending' && !isPending) return false;
-    if (activeFilter === 'vacant' && !isVacant) return false;
-
-    if (sharingFilter !== 'all' && b.sharingType !== sharingFilter) {
-      return false;
-    }
-
-    if (acFilter !== 'all') {
-      if (acFilter === 'ac' && b.acType !== 'ac') return false;
-      if (acFilter === 'non-ac' && b.acType === 'ac') return false;
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchLabel = b.bedLabel.toLowerCase().includes(q);
-      const matchTenant = b.tenantName?.toLowerCase().includes(q) || false;
-      const matchRoom = b.roomNumber.toLowerCase().includes(q);
-      return matchLabel || matchTenant || matchRoom;
-    }
-
     return true;
   });
+
+  // Payment status comes from the SELECTED month's record (resolved via the
+  // bed's resident), not the bed's month-agnostic status. Guests are billed
+  // separately, so they never match the rent chips.
+  const statusOf = new Map<string, BedPeriodStatus>(baseBeds.map((b) => [b.id, bedPeriodStatus(b, recordFor(b))]));
+  const countFor = (f: BedStatusFilter) =>
+    f === 'all' ? baseBeds.length : baseBeds.filter((b) => statusOf.get(b.id) === FILTER_STATUS[f]).length;
+  // Hide the maintenance chip until a bed is actually under maintenance.
+  const statusOptions = STATUS_OPTIONS.filter(
+    (o) => o.value !== 'maintenance' || activeFilter === 'maintenance' || beds.some((b) => b.status === 'maintenance')
+  ).map((o) => ({ ...o, count: countFor(o.value) }));
+
+  const filteredBeds =
+    activeFilter === 'all' ? baseBeds : baseBeds.filter((b) => statusOf.get(b.id) === FILTER_STATUS[activeFilter]);
 
   const allFloors =
     selectedFloor === 'all'
@@ -269,7 +290,7 @@ export function BedGrid({
 
         {/* Status Filter */}
         <div role="group" aria-label="Filter by status">
-          <FilterChips options={STATUS_OPTIONS} value={activeFilter} onChange={setActiveFilter} />
+          <FilterChips options={statusOptions} value={activeFilter} onChange={setActiveFilter} />
         </div>
       </div>
 
@@ -320,7 +341,8 @@ export function BedGrid({
                   a.bedLabel.localeCompare(b.bedLabel)
                 );
                 const vacantCount = sortedBeds.filter((b) => b.status === 'vacant').length;
-                const occupiedCount = sortedBeds.length - vacantCount;
+                const maintenanceCount = sortedBeds.filter((b) => b.status === 'maintenance').length;
+                const occupiedCount = sortedBeds.length - vacantCount - maintenanceCount;
                 const refBed = sortedBeds[0];
                 const countStr = String(sortedBeds.length);
                 const derivedSharing: RoomData['sharingType'] =
@@ -342,13 +364,15 @@ export function BedGrid({
                   monthlyRent: refBed.monthlyRent,
                   vacantCount,
                   occupiedCount,
+                  maintenanceCount,
                   totalCapacity: sortedBeds.length,
                 };
               })
               .sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
 
             const floorVacantCount = floorBeds.filter((b) => b.status === 'vacant').length;
-            const floorOccupiedCount = floorBeds.length - floorVacantCount;
+            const floorMaintenanceCount = floorBeds.filter((b) => b.status === 'maintenance').length;
+            const floorOccupiedCount = floorBeds.length - floorVacantCount - floorMaintenanceCount;
 
             return (
               <div key={floorNum} className="space-y-3">
@@ -358,6 +382,7 @@ export function BedGrid({
                   beds={floorBeds.length}
                   vacant={floorVacantCount}
                   occupied={floorOccupiedCount}
+                  maintenance={floorMaintenanceCount}
                 />
 
                 {/* ROOM-CENTRIC VIEW */}
@@ -376,6 +401,9 @@ export function BedGrid({
                         onVerifyProof={onVerifyProof}
                         onVacate={onVacate}
                         onSelectBed={onSelectBed}
+                        canAssign={canAssign}
+                        canCollect={canCollect}
+                        rentHidden={rentHidden}
                       />
                     ))}
                   </div>
@@ -395,6 +423,9 @@ export function BedGrid({
                         onVerifyProof={onVerifyProof}
                         onVacate={onVacate}
                         onSelectBed={onSelectBed}
+                        canAssign={canAssign}
+                        canCollect={canCollect}
+                        rentHidden={rentHidden}
                       />
                     ))}
                   </div>

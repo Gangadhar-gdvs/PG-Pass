@@ -68,7 +68,7 @@ export function NotificationsPanel({
           <button
             type="button"
             onClick={onMarkAllRead}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#EEE8FD] bg-white px-3 py-1.5 text-[12.5px] font-bold text-brand-700 press"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#EEE8FD] bg-white px-3.5 text-[12.5px] font-bold text-brand-700 press"
           >
             <CheckCheck className="h-4 w-4" /> Mark all read
           </button>
@@ -95,6 +95,8 @@ export function NotificationsPanel({
                   aria-hidden="true"
                 />
                 <span className="min-w-0 flex-1">
+                  {/* Unread is otherwise shown only by tint + dot (colour alone). */}
+                  {!n.read && <span className="sr-only">Unread: </span>}
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-[14px] font-bold text-ink">{n.title}</span>
                     <span className="shrink-0 text-[11.5px] font-semibold text-muted">{relTime(ms)}</span>

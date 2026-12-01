@@ -14,6 +14,20 @@ export function useTenants(ownerId: string | null, propertyId?: string, initialT
   const [tenants, setTenants] = useState<Tenant[]>(initialTenants ?? []);
   const [loading, setLoading] = useState(!initialTenants);
   const [error, setError] = useState<string | null>(null);
+  // The dashboard's bootstrap response usually lands AFTER mount, so the
+  // useState initializer above never sees it and the page flashed an empty
+  // inventory. Adopt a seed that arrives later during render ("adjust state
+  // while rendering", no effect) — but only until the live listener delivers
+  // its first snapshot, which is authoritative from then on.
+  const [adoptedSeed, setAdoptedSeed] = useState<Tenant[] | undefined>(initialTenants);
+  const [snapshotSeen, setSnapshotSeen] = useState(false);
+  if (initialTenants && initialTenants !== adoptedSeed && !snapshotSeen) {
+    setAdoptedSeed(initialTenants);
+    setTenants(
+      initialTenants.filter((x) => !x.deletedAt && (!propertyId || x.propertyId === propertyId))
+    );
+    setLoading(false);
+  }
 
   useEffect(() => {
     let settled = false;
@@ -46,6 +60,7 @@ export function useTenants(ownerId: string | null, propertyId?: string, initialT
       (items) => {
         settled = true;
         clearTimeout(timeout);
+        setSnapshotSeen(true);
         setTenants(items);
         setError(null);
         setLoading(false);

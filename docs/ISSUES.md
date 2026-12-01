@@ -712,8 +712,153 @@ edges (no outside margin) with curved BOTTOM corners — exactly inverse to the 
   `sessionRegistry` and `ownerAvatar` create `owners/{uid}` before onboarding completes, so `existing.exists` was `true` when `PropertySetupWizard` called `PUT /api/owners` — causing `upsertProfile` to omit `accountStatus: 'active'`, `plan`, `maxBeds`, and `nextReceiptSeq: 0` (leaving `Total PGs` in Admin Console at `0`). Fixed `upsertProfile` to backfill any missing onboarding defaults without overwriting provisioned values. Tests: `tests/unit/ownersOnboardingDefaults.test.ts`.
 - 🟢 **Admin Console `Total PGs` / `Total Beds` / `Active Residents` & directory chips were stale or mismatched.**
   `getPlatformTotals()` in `lib/server/services/adminOverview.service.ts` returned `metrics/{today}` (written once at 00:30 IST by cron) all day, freezing platform stat tiles & donut charts at 00:30 AM numbers even after PGs/beds/residents changed; its fallback also counted soft-deleted beds and missed active onboarded owners lacking `accountStatus`. Now derives exact live counts directly from `allPgs` when unpaginated and from live `count()` aggregations (`deletedAt == null`) when paginated; `PG Directory` header chip shows `filtered/total` during search, `AdminSidebar` displays the directory count badge, and directory/detail cards use `occupiedBeds`. Tests: `tests/unit/adminOverviewTotals.test.ts`.
-- ⚪ **Admin `getPlatformOverview` rent-record join uses `r.bedId`.**
+- 🟢 **Admin `getPlatformOverview` rent-record join uses `r.bedId`.** *(Fixed 1 Dec 2026 audit: joins by `bed.tenantId`.)*
   `lib/server/services/adminOverview.service.ts:209-212` keys `recordMap` by `r.bedId` instead of `bed.tenantId` (per AGENTS §6, rent records link to `tenantId`); deferred as a separate clean fix.
+
+## Full project audit (1 Dec 2026) — see `docs/AUDIT-2026-12-01.md`
+Phased audit of all routes, services, pages, queries and the reports in `docs/New_issues.md`.
+Full findings (Location / Issue / Evidence / Impact / Root cause / Fix) and per-ID status live in the
+audit doc; summary here so nothing is left silently open.
+- 🟢 **P0** resident account linked to any tenancy by a typed phone → pass + PIN proof (`/api/resident/link`,
+  `phoneVerified`); staff invite could hijack any existing account + mint its reset link; restore could occupy
+  another owner's bed; re-running "Add Room / Bed" emptied occupied beds; move-out/delete left pre-generated
+  bills that "Confirm all" marked paid → new append-only `cancelled` rent status.
+- 🟢 **P1** Gmail OAuth state unsigned; staff permission gaps (bootstrap tokens, photos, uploads, reports, owner
+  profile secrets); admin suspend gated by view-only perm; logout re-validated old sessions; cross-listing
+  reviews; tenant quota counted moved-out residents; not-yet-due bills shown overdue; first bill backdated;
+  reversal wiped part-payments; login never forwarded an existing session; pass portal asked full rent after
+  a part payment and acted on the OLDEST bill; no password reset; 403 messages replaced by "permission-denied".
+- 🟢 **P2/P3** ~35 items (DTOs, PIN-lockout race, photo quota, analytics accuracy, deposits, cron gating +
+  365-day retention, landing pass lookup, discover case-insensitive city + error state, admin-host matching,
+  admin overview join (closes the ⚪ item above), UX states/confirmations/error boundaries, bell read cost).
+- 🟡 **Plan expiry enforcement** — needs an owner decision (grace period, reminder, staff above free limit).
+- ⚪ Deferred (architectural, fine at current scale): admin overview full-list reads, Gmail fan-out token
+  caching, nightly full-tenant rescan, per-request duplicate auth reads, analytics `sum()` aggregates (need
+  indexes deployed first), bundle splitting, bulk-confirm batching, presigned-PUT size signing, properties-per-plan
+  cap, pass token/PIN in URL query, `PG_FEATURES.STAFF` enforcement.
+- **Deploy:** existing resident-app accounts must link their stay once (pass link + PIN). No index deploy needed.
+- `docs/New_issues.md` status: upload error → B2 CORS (`docs/B2-CORS-SETUP.md`); resident search → fixed +
+  PGs appear only with Settings → Public Listing ON; admin URL → fixed; landing tabs + scrollbars → already done.
+
+## Join-a-PG flow rebuilt: accept → chat → confirm room (2 Dec 2026)
+- 🟢 **Accepting a join request didn't do anything useful.** Root cause: "Accept" only flipped
+  `status: approved` and prefilled the dashboard's Add-Tenant form; the resident never heard back, had no
+  way to reach the owner, no room was chosen, and an approved request with no stay was a dead end.
+  *Fix — new lifecycle* (`lib/server/services/joinRequests.service.ts`):
+  `pending → accepted (chat opens, contacts shared) → completed (owner confirms a specific bed)`, with
+  `declined` / `cancelled` exits. Accepting allocates nothing. "Confirm room" creates the stay through the
+  same `createTenant` path (bed vacancy, quota, first bill, pass link) **and completes the request in the
+  same transaction** (a retry can't create a second stay), linking the stay to the requester's account
+  (`tenants.residentUid`) so it appears in their app immediately — no phone guessing.
+  - APIs: `POST /api/discover/[id]/join` (message, preferred sharing, move-in), `GET|POST
+    /api/owners/join-requests` (accept/decline; staff need `manage_tenants` — previously any staff),
+    `POST /api/owners/join-requests/[id]/confirm`, `GET|POST /api/join-requests/[id]/messages` (both
+    sides, server-authorized), `GET /api/resident/join-requests`, `POST …/[id]/cancel`.
+  - UI: owner **`/requests`** page (New / Talking / Closed, call + WhatsApp, chat, confirm-room picker of
+    vacant beds, pass-link share); resident **`/resident/requests`** ("My requests", owner contact + chat
+    once accepted, withdraw) + a Requests tab; in-app notifications both ways.
+  - Isolation: every read/write scoped to the owner (`ownerId`) or the requesting resident; other parties
+    get 404 (never a hint). One open request per PG (checked in a transaction), max 5 open per resident.
+    A re-request gets a new id — closed threads are kept, never deleted.
+  - Resident access resolves ONLY through `tenants.residentUid` (join request confirmed, or that stay's pass
+    proved). Push/email resolution uses the same rule (`residentsService.uidForTenant` / `emailForTenant`).
+  - Tests: `tests/unit/joinRequests.test.ts` (9), emulator flow `mock/flows/resident-portal.flow.test.ts`,
+    E2E `e2e/zz-join-flow.spec.ts` (two browser contexts, full flow).
+
+## Multi-account / multi-role / multi-panel security review (2 Dec 2026)
+- 🟢 **P1 A browser slot is a position, not an identity.** A stale tab whose account signed out elsewhere
+  acted as whichever account later took that slot (notices/expenses/beds written into the wrong PG).
+  *Fix:* each tab records the uid it was rendered for (`setTabExpectedUid` — owner provider, resident shell,
+  admin shell); every `/api` call sends `X-PGPass-Uid` (downloads: `?pgp_uid=`); `withAuth` + the
+  custom-auth upload/photo routes answer 409 `ACCOUNT_SWITCHED` on mismatch and the tab reloads (max once
+  per 15 s — no loops).
+- 🟢 **P1 Slot-less downloads served the first signed-in account** (resident "Download my data", CSV
+  exports). *Fix:* `apiDownloadUrl()` pins slot (incl. 0) + uid; ResidentShell re-syncs `?pgp_u` on every
+  navigation (was mount-only).
+- 🟢 **P1 Resident sign-up converted an existing owner into a resident** (owners carry no role claim).
+  *Fix:* `register` refuses when an onboarded owner / active staff / admin record exists (a bare owner
+  login stub — someone who tapped the owner login by mistake — is still allowed).
+- 🟢 **P2 Staff of a suspended PG kept live Firestore reads.** *Fix:* rules `isActiveStaffFor` also needs the
+  PG's owner doc active (missing ⇒ active, like withAuth). Test: `tests/rules/suspendedPg.test.ts`.
+- 🟢 **P2 Any admin (e.g. support-only) could read every PG's residents + pass tokens from Firestore and
+  open ID proofs.** *Fix:* owner-scoped rules no longer grant `isAdmin()` (the console reads through
+  permission-checked APIs); ID-proof/evidence URLs need an active admin with `pg.manage`.
+- 🟢 **P2 Suspending/revoking a warden didn't end their sessions; reactivating/re-inviting revived an old
+  (lost-phone) cookie; re-invite wiped rating history.** *Fix:* suspend/revoke write the logout tombstone;
+  re-invite merges (keeps tombstone + `ratingAgg`).
+- 🟢 **P2 Pass-portal uploads/photo views failed whenever any panel session existed in the browser.** *Fix:*
+  token + PIN in the request takes precedence over session cookies.
+- 🟢 **P2 `recordReminded` emailed by an unverified phone** (left over from P0-1) → stay-based resolver.
+- 🟢 **P2 Wizard for a 2nd property overwrote the primary PG's profile** (and blocked `manage_beds` staff) →
+  profile PUT only during first onboarding.
+- 🟢 **P3** bed status update now transactional; gallery listing scoped to the owner's own properties;
+  ended/deleted stays can't raise new maintenance issues.
+- ⚪ **P3 deferred:** push tokens aren't detached on logout (a shared device keeps the last user's pushes);
+  upload/photo custom-auth routes skip the single-active-session check; idle logout doesn't save drafts;
+  nightly bill generation uses `set` after an existence check (race window is milliseconds).
+
+## Admin console + owner panel restructured into real pages (2 Dec 2026)
+- 🟢 **Admin: everything lived in one 1,740-line tabbed page.** Now a shared `AdminShell` (auth gate, slots,
+  permission-filtered sidebar/bottom nav) + routes: `/admin` (overview), `/admin/pgs` (directory),
+  `/admin/pgs/[ownerId]` (one PG: profile, beds, residents, staff, features, manage/suspend),
+  `/admin/residents` (NEW platform-wide residents: search by exact phone or name, suspend/reactivate),
+  `/admin/upgrades|logs|support|admins`. `adminHref()` keeps links working on both the main host (`/admin/…`)
+  and the `ADMIN_HOST` admin host (`/…`). Overview/directory now use per-PG `count()`/summary aggregates
+  instead of reading every PG's beds/tenants/rent/staff (was ~3k+ reads per load). Resident phones are masked
+  first-4 (the last 4 is the pass PIN); pass tokens in PG detail only for `pg.manage` admins.
+- 🟢 **Owner: bed management lived inside the dashboard.** New **`/beds` "Rooms & Beds"** (grid, month picker,
+  filters incl. maintenance, bed drawer with every action, add rooms, per-bed edit / maintenance / remove);
+  `/dashboard` is now **Home** (stats, alerts, quick actions, read-only occupancy summary, join-request
+  banner). Mobile tabs: Home · Beds · (+) · Residents · More. The wizard only edits the PG profile during first
+  onboarding (adding rooms / a 2nd property no longer overwrites the primary PG), and new rooms get the next
+  free room number.
+- 🟢 Drawer focus jumped out of the field being typed in whenever the parent re-rendered (inline `onClose`) —
+  fixed in `components/ui/drawer.tsx` for every drawer.
+- 🟢 Server occupancy no longer counts beds under maintenance as occupied (Home and Rooms & Beds agree).
+- ⚪ Admin "Active Residents" tile still counts moved-out residents (`deletedAt: null` after move-out) —
+  product decision; same root as the deferred "moved-out residents in active queries" item.
+- ⚪ Home hero: on ~390px phones the city in the location chip runs under the illustration (pre-existing).
+
+## Final cold review of the 2 Dec work — found + fixed
+- 🟢 **P1 "Verified phone" was not proof of the phone.** The first P0-1 fix marked an account's phone verified
+  after ONE pass + PIN and then showed every stay under that phone across PGs. A pass proves only that stay:
+  anyone could register as an owner, add a stay under a victim's number (they then know the PIN), link it, and
+  read the victim's stays at other PGs + receive their notifications. *Fix:* linking is PER STAY
+  (`tenants.residentUid`, set in a transaction; a stay already linked elsewhere is refused). All resident reads,
+  notifications and review eligibility resolve only via `residentUid`; `phoneVerified`, `uidForPhone` and
+  `emailForPhone` are gone. Regression test reproduces the attack (`tests/unit/auditServiceFixes.test.ts`).
+  Trade-off: guest-stay reviews (matched by phone) are no longer possible — guests have no account link.
+- 🟢 **P2 Owner join-request list was an unordered 200-doc scan** → status-filtered, newest-first query on the
+  existing `join_requests(ownerId, status, createdAt DESC)` index. Resident duplicate/limit checks query open
+  requests directly (no 50-doc cap). Legacy `approved` requests are treated as closed (no second stay).
+- 🟢 **P2 A resident could land on a soft-deleted bed** (stale form) and re-adding that bed detached them →
+  `createTenant` rejects deleted beds; batch revive only for empty beds; `deleteBed` transactional; occupied
+  beds can't be renamed.
+- 🟢 **P3** post-commit lookups can't 500 a committed accept/decline/cancel/message; unread counters subtract
+  only what was seen; bulk reminders prefer the stay's email and skip (not abort) on a lookup error; confirm
+  route + `/api/resident/me` return explicit DTOs; admin-hidden PGs no longer accept join requests; admin
+  residents cursor validated; occupancy (incl. rent potential) excludes maintenance everywhere.
+- ⚪ **P3 deferred:** rules still let an owner `get` a staff doc and active staff `get` the owner doc, which carry
+  session-bookkeeping fields (and the owner's ENCRYPTED Gmail token). APIs strip them; low value without the
+  cookie/key. Batch bed creation checks the plan quota outside the batch (two parallel adds could exceed it).
+
+## Final cold review — frontend findings fixed (2 Dec 2026)
+- 🟢 **P1 On the separate admin host the Admins page 404'd** — `proxy.ts` treated `/admins` as already under the
+  `/admin` prefix (`startsWith('/admin')`). Now segment-exact. Old `/admin/...` bookmarks on the main host keep
+  their path/query when redirected to the admin host.
+- 🟢 **P2** admin PG directory ignored `?status=` on in-app links (read `window.location` during render) →
+  `useSearchParams`; deposit "Mark Paid Out" hidden for rent-only staff (API needs `manage_tenants`); payment-proof
+  screen showed "Claimed ₹0" + "no screenshot" (fields nobody writes) → shows the bill's balance and loads the real
+  screenshot from `proofPhotoId` via a short-lived URL; Due/Pending totals counted beds with no bill → excluded
+  (matches the "No bill" badge); admin nav badges load on first console load; confirm-room bed picker loads ALL
+  beds (paged) and names the property for multi-property owners.
+- 🟢 **P3** "Mark All Paid" asks for confirmation; an expired session no longer flashes the setup wizard; the logs
+  filter no longer zeroes the error badge; "Go to Owner Dashboard" hidden on the admin host; upgrade approval
+  double-submit guarded; stacked drawers — Escape closes only the top one and scroll stays locked; confirm-room
+  rent "0" uses the bed rate (no developer error text); staff without rent access see "Occupied", not "No bill";
+  OwnerShell no longer calls setState in an effect body; chat scrolls its own list (not the page) on iOS.
+- ⚪ **P3 deferred:** "Add rooms" on a PG with >100 beds computes free room numbers from the first 100 only (the
+  server then keeps existing beds and reports nothing added — no data harm).
 
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).

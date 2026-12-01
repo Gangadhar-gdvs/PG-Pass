@@ -49,7 +49,7 @@ export const POST = withErrorHandler(
           .get();
         const unpaid = snap.docs
           .map((d) => ({ ...d.data(), id: d.id } as RentRecord))
-          .filter((r) => r.status !== 'paid');
+          .filter((r) => r.status !== 'paid' && r.status !== 'cancelled');
 
         let sent = 0;
         const skipped: Array<{ tenantName?: string; reason: string }> = [];
@@ -57,18 +57,27 @@ export const POST = withErrorHandler(
         // Per-record resolve-email → send → stamp is shared with the single-
         // resident route via rentService.sendEmailReminderForRecord (one source
         // of truth for the email body + lastRemindedAt stamp).
-        for (const r of unpaid) {
-          const result = await rentService.sendEmailReminderForRecord({ ownerId, record: r, pgName, upiId });
-          if (result.outcome === 'sent') {
-            sent++;
-          } else {
-            const reason =
-              result.outcome === 'no_email'
-                ? 'no email on file'
-                : result.outcome === 'throttled'
-                  ? 'reminded recently'
-                  : 'send failed';
-            skipped.push({ tenantName: result.tenantName, reason });
+        // A few at a time: one-by-one sends hit the 30 s function limit at
+        // ~30–50 unpaid residents (some emails sent, response lost).
+        const CONCURRENCY = 5;
+        for (let i = 0; i < unpaid.length; i += CONCURRENCY) {
+          const results = await Promise.all(
+            unpaid
+              .slice(i, i + CONCURRENCY)
+              .map((r) => rentService.sendEmailReminderForRecord({ ownerId, record: r, pgName, upiId }))
+          );
+          for (const result of results) {
+            if (result.outcome === 'sent') {
+              sent++;
+            } else {
+              const reason =
+                result.outcome === 'no_email'
+                  ? 'no email on file'
+                  : result.outcome === 'throttled'
+                    ? 'reminded recently'
+                    : 'send failed';
+              skipped.push({ tenantName: result.tenantName, reason });
+            }
           }
         }
 

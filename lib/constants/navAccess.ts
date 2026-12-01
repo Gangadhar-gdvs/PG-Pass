@@ -16,7 +16,11 @@ export const STAFF_PAGE_ACCESS: Record<string, 'owner' | StaffPermission[]> = {
   '/tasks': [],
   '/visitors': [],
   '/notices': [],
+  // Rooms & Beds: bed inventory + bed-centric resident / rent work.
+  '/beds': [STAFF_PERMISSIONS.MANAGE_BEDS, STAFF_PERMISSIONS.MANAGE_TENANTS, STAFF_PERMISSIONS.COLLECT_RENT],
   '/tenants': [STAFF_PERMISSIONS.MANAGE_TENANTS, STAFF_PERMISSIONS.COLLECT_RENT],
+  // Join requests are resident data (name + phone) and lead to a new stay.
+  '/requests': [STAFF_PERMISSIONS.MANAGE_TENANTS],
   '/guests': [STAFF_PERMISSIONS.MANAGE_GUESTS],
   '/analytics': [STAFF_PERMISSIONS.VIEW_ANALYTICS],
   '/maintenance': [STAFF_PERMISSIONS.MANAGE_MAINTENANCE],

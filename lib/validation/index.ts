@@ -66,7 +66,7 @@ export const createTenantSchema = z.object({
   emergencyContactRelation: z.string().max(40).optional(),
   securityDepositPaise: z.number().int().min(0, 'Deposit must be 0 or positive paise'),
   depositPaidPaise: z.number().int().min(0, 'Deposit paid must be 0 or positive paise').default(0),
-  moveInDate: z.string().min(1, 'Move-in date required'),
+  moveInDate: z.string().refine(isValidIsoDate, 'Move-in date must be a valid date (YYYY-MM-DD)'),
   initialRentAmountPaise: z.number().int().positive().optional(),
 });
 
@@ -107,9 +107,9 @@ export const lineItemSchema = z.object({
 // Rent record creation schema
 export const createRentRecordSchema = z.object({
   tenantId: z.string().min(1, 'Tenant ID required'),
-  period: z.string().regex(/^\d{4}-\d{2}$/, 'Period must be in YYYY-MM format'),
+  period: z.string().refine(isValidPeriod, 'Period must be a valid month (YYYY-MM)'),
   lineItems: z.array(lineItemSchema).min(1, 'At least one line item is required'),
-  dueDate: z.string().min(1, 'Due date is required'),
+  dueDate: z.string().refine(isValidIsoDate, 'Due date must be a valid date (YYYY-MM-DD)'),
   prorated: z.boolean().optional().default(false),
 });
 

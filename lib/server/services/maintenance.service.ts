@@ -135,7 +135,7 @@ export class MaintenanceService {
       if (!ticket.tenantId) return;
       const tenantSnap = await adminDb.collection('tenants').doc(ticket.tenantId).get();
       const tenant = tenantSnap.data() as
-        | { phone?: string; email?: string; name?: string }
+        | { phone?: string; email?: string; name?: string; residentUid?: string }
         | undefined;
       const phone = tenant?.phone;
 
@@ -144,13 +144,13 @@ export class MaintenanceService {
         ownerId: ticket.ownerId,
         tenantEmail: tenant?.email,
         tenantPhone: phone,
+        residentUid: tenant?.residentUid,
         tenantName: tenant?.name || 'Resident',
         category: ticket.category,
         resolutionNote: ticket.resolutionNote,
       });
 
-      if (!phone) return;
-      const uid = await residentsService.uidForPhone(phone);
+      const uid = tenant ? await residentsService.uidForTenant(tenant) : null;
       if (!uid) return;
       const title = 'Maintenance resolved';
       const body = `Your ${ticket.category} request has been resolved${

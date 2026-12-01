@@ -1,3 +1,5 @@
+import { rentDueDate } from '@/lib/utils';
+
 /**
  * Should the monthly job create a rent bill for this resident for `nextPeriod`?
  *
@@ -31,4 +33,47 @@ export function rentBillEligibility(args: {
   }
 
   return { bill: true };
+}
+
+/**
+ * The first bill created when a resident is added.
+ *
+ * - Period: the move-in month when it lies in the future (a booking made ahead
+ *   of time is billed for the month they arrive, not the current one); the
+ *   current month otherwise (a late entry for someone already living there).
+ * - Due date: the period's normal due date, but never BEFORE the move-in date —
+ *   otherwise a resident joining on the 28th with a due day of 5 would be
+ *   "23 days overdue" (with late fees) the moment they're added.
+ *
+ * Pure: `currentPeriod` (YYYY-MM, IST) is passed in. `moveInDate` is a
+ * validated YYYY-MM-DD; both compare lexicographically.
+ */
+export function firstBillFor(
+  currentPeriod: string,
+  moveInDate: string,
+  rentDueDay?: number
+): { period: string; dueDate: string } {
+  const moveInPeriod = moveInDate.slice(0, 7);
+  const period = moveInPeriod > currentPeriod ? moveInPeriod : currentPeriod;
+  const normalDue = rentDueDate(period, rentDueDay);
+  return { period, dueDate: moveInDate > normalDue ? moveInDate : normalDue };
+}
+
+/**
+ * Order a resident's bills for the pass page, whose FIRST entry is the bill it
+ * shows, pays (UPI) and claims against. Most relevant first:
+ *   1. the OLDEST unpaid bill up to the current month (clear arrears first);
+ *   2. else the current month's bill (or the latest past one);
+ *   3. never a cancelled bill or next month's pre-generated bill while (1)/(2) exist.
+ * The rest follow newest-first. Pure — `currentPeriod` (YYYY-MM, IST) is passed in.
+ */
+export function orderBillsForPortal<T extends { period?: string; status?: string }>(
+  bills: T[],
+  currentPeriod: string
+): T[] {
+  const byNewest = [...bills].sort((a, b) => (b.period || '').localeCompare(a.period || ''));
+  const eligible = byNewest.filter((b) => b.status !== 'cancelled' && (b.period || '') <= currentPeriod);
+  const unpaid = eligible.filter((b) => b.status !== 'paid');
+  const focus = unpaid.length ? unpaid[unpaid.length - 1] : eligible[0];
+  return focus ? [focus, ...byNewest.filter((b) => b !== focus)] : byNewest;
 }

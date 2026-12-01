@@ -7,6 +7,7 @@ import {
   onSnapshot,
   orderBy,
   limit,
+  limitToLast,
   type QueryConstraint,
 } from 'firebase/firestore';
 import { Bed, Tenant, RentRecord, SupportMessage, SupportThread } from '@/types';
@@ -64,20 +65,20 @@ export function subscribeToOwnerBeds(
     return noop;
   }
 
-  const constraints: QueryConstraint[] = [where('ownerId', '==', ownerId)];
+  // Soft-deleted beds are excluded IN the query (every bed is written with an
+  // explicit `deletedAt: null`), so they never use up slots in the 100-doc
+  // window. Equality-only filters — no composite index needed.
+  const constraints: QueryConstraint[] = [
+    where('ownerId', '==', ownerId),
+    where('deletedAt', '==', null),
+  ];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
   constraints.push(limit(100)); // conforms to firestore.rules boundedList (<=100)
   const q = query(collection(ownerDb(), 'beds'), ...constraints);
 
   return onSnapshot(
     q,
-    (snap) =>
-      callback(
-        snap.docs
-          .map((d) => ({ ...d.data(), id: d.id } as Bed))
-          // Hide soft-deleted beds from the live inventory view.
-          .filter((b) => !b.deletedAt)
-      ),
+    (snap) => callback(snap.docs.map((d) => ({ ...d.data(), id: d.id } as Bed))),
     (error) => {
       // Surface the failure (missing index, permission-denied, unreachable) so
       // the UI can show an actionable error instead of spinning forever.
@@ -167,7 +168,9 @@ export function subscribeToSupportMessages(
   const q = query(
     collection(supportDb(), 'support_threads', ownerId, 'messages'),
     orderBy('createdAt', 'asc'),
-    limit(100)
+    // The NEWEST 100 in chronological order — `limit` kept the oldest 100, so
+    // a long thread stopped showing new messages. Still bounded for the rules.
+    limitToLast(100)
   );
   return onSnapshot(
     q,

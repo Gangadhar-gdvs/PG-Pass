@@ -2,11 +2,12 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import {
   getTabSlot,
   installPanelFetchInterceptor,
+  setTabExpectedUid,
   setTabSlot,
   syncSlotQueryParam,
   withSlotParam,
@@ -21,17 +22,25 @@ import { Icon3D } from '@/components/brand/Icon3D';
 import { GlobalHeader } from '@/components/layout/GlobalHeader';
 import { PageHeaderProvider } from '@/components/layout/PageHeaderContext';
 import { useNotifications } from '@/hooks/useNotifications';
-import { Home, Search, LogOut, Compass } from 'lucide-react';
+import { Home, Search, LogOut, Compass, Inbox, Bell } from 'lucide-react';
 
 export function ResidentShell({
   slot = 0,
+  uid,
   children,
 }: {
   slot?: PanelSlot;
+  /** The resident this tab was server-rendered for (see setTabExpectedUid). */
+  uid?: string;
   children: React.ReactNode;
 }) {
+  // Before any child effect fires an API call: this tab acts ONLY as this uid.
+  React.useLayoutEffect(() => {
+    setTabExpectedUid('resident', uid);
+  }, [uid]);
   const { user, logout } = useAuth({ panel: 'resident', slot });
   const router = useRouter();
+  const pathname = usePathname();
   // A 401 from any API call (expired/revoked session) reloads → server layout
   // redirects to /resident/login instead of the resident being stuck.
   useSessionExpiryRedirect();
@@ -49,7 +58,7 @@ export function ResidentShell({
     }
     setTabSlot('resident', slot);
     syncSlotQueryParam(slot);
-  }, [slot]);
+  }, [slot, pathname]);
 
   const signOut = async () => {
     await logout();
@@ -88,6 +97,8 @@ export function ResidentShell({
         primary={[
           { href: '/resident/home', label: 'Home', icon: Home },
           { href: '/resident/discover', label: 'Discover', icon: Compass },
+          { href: '/resident/requests', label: 'Requests', icon: Inbox },
+          { href: '/resident/notifications', label: 'Alerts', icon: Bell },
         ]}
         center={{ label: 'Find a PG', icon: Search, onClick: () => router.push('/resident/discover') }}
       />

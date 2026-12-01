@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost, apiPatch, apiDelete } from '@/lib/client/api';
@@ -29,6 +30,7 @@ function localToday(): string {
 
 export default function OwnerTasksPage() {
   const { ownerId, role } = useOwnerSession();
+  const [askConfirm, confirmDialog] = useConfirm();
   const isStaff = role === 'staff';
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -120,6 +122,12 @@ export default function OwnerTasksPage() {
   };
 
   const remove = async (id: string) => {
+    const ok = await askConfirm({
+      title: 'Remove this task?',
+      message: 'The task will be removed for you and your staff.',
+      confirmLabel: 'Remove task',
+    });
+    if (!ok) return;
     try {
       await apiDelete(`/api/tasks/${id}`);
       setOverlay((prev) => ({ ...prev, [id]: 'removed' }));
@@ -134,6 +142,7 @@ export default function OwnerTasksPage() {
 
   return (
     <div className="space-y-5 text-left">
+      {confirmDialog}
       <PageHeader
         icon="doc-green"
         tint="mint"

@@ -15,6 +15,20 @@ export function useBeds(ownerId: string | null, propertyId?: string, initialBeds
   const [beds, setBeds] = useState<Bed[]>(initialBeds ?? []);
   const [loading, setLoading] = useState(!initialBeds);
   const [error, setError] = useState<string | null>(null);
+  // The dashboard's bootstrap response usually lands AFTER mount, so the
+  // useState initializer above never sees it and the page flashed an empty
+  // inventory. Adopt a seed that arrives later during render ("adjust state
+  // while rendering", no effect) — but only until the live listener delivers
+  // its first snapshot, which is authoritative from then on.
+  const [adoptedSeed, setAdoptedSeed] = useState<Bed[] | undefined>(initialBeds);
+  const [snapshotSeen, setSnapshotSeen] = useState(false);
+  if (initialBeds && initialBeds !== adoptedSeed && !snapshotSeen) {
+    setAdoptedSeed(initialBeds);
+    setBeds(
+      initialBeds.filter((x) => !x.deletedAt && (!propertyId || x.propertyId === propertyId))
+    );
+    setLoading(false);
+  }
 
   useEffect(() => {
     let settled = false;
@@ -47,6 +61,7 @@ export function useBeds(ownerId: string | null, propertyId?: string, initialBeds
       (items) => {
         settled = true;
         clearTimeout(timeout);
+        setSnapshotSeen(true);
         setBeds(items);
         setError(null);
         setLoading(false);

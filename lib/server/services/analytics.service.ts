@@ -43,7 +43,6 @@ export class AnalyticsService {
   async getOwnerAnalytics(ownerId: string, todayIso: string): Promise<OwnerAnalytics> {
     const currentPeriod = todayIso.slice(0, 7);
     const periods = recentPeriods(currentPeriod, 6);
-    const earliest = periods[0];
 
     // EVERY sub-query is isolated so one failure (e.g. a Firestore composite
     // index that hasn't finished building in this project) degrades that section
@@ -54,6 +53,7 @@ export class AnalyticsService {
       adminDb
         .collection('beds')
         .where('ownerId', '==', ownerId)
+        .where('deletedAt', '==', null)
         .limit(1000)
         .get()
         .then((snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id } as Bed)))
@@ -61,14 +61,20 @@ export class AnalyticsService {
           console.warn('analytics: beds query failed, degrading occupancy to empty:', e?.code || e?.message);
           return null;
         }),
-      adminDb
-        .collection('rent_records')
-        .where('ownerId', '==', ownerId)
-        .where('period', '>=', earliest)
-        .orderBy('period', 'asc')
-        .limit(1000)
-        .get()
-        .then((snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id } as RentRecord)))
+      // One equality query per month (covered by the ownerId+period index) so
+      // each month has its own budget — a single ascending `limit(1000)` over
+      // six months dropped the CURRENT month first on larger PGs.
+      Promise.all(
+        periods.map((p) =>
+          adminDb
+            .collection('rent_records')
+            .where('ownerId', '==', ownerId)
+            .where('period', '==', p)
+            .limit(1000)
+            .get()
+        )
+      )
+        .then((snaps) => snaps.flatMap((snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id } as RentRecord))))
         .catch((e) => {
           console.warn('analytics: rent-records trend query failed (missing composite index?), degrading trend to empty:', e?.code || e?.message);
           return null;
@@ -92,11 +98,14 @@ export class AnalyticsService {
 
     const beds = bedsRaw ?? [];
     const totalBeds = beds.length;
-    const occupiedBeds = beds.filter((b) => b.status !== 'vacant').length;
-    const vacantBeds = totalBeds - occupiedBeds;
+    // Occupied = a resident or short-stay guest is in it; beds under
+    // maintenance are neither occupied nor available.
+    const occupiedBeds = beds.filter((b) => b.status === 'occupied' || b.status === 'guest').length;
+    const vacantBeds = beds.filter((b) => b.status === 'vacant').length;
     const occupancyRate = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
+    // Integer paise is the source of truth; the rupee `monthlyRent` mirror is legacy.
     const monthlyRevenuePotentialPaise = beds.reduce(
-      (s, b) => s + Math.round((b.monthlyRent || 0) * 100),
+      (s, b) => s + (b.rentAmountPaise ?? Math.round((b.monthlyRent || 0) * 100)),
       0
     );
 

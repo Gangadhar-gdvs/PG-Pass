@@ -65,12 +65,16 @@ export default function LandingPage() {
 
   const handleLookup = (e: React.FormEvent) => {
     e.preventDefault();
-    const token = tokenInput.trim();
-    if (!token) {
-      toast.error('Please enter your 12-character resident portal token');
+    // Accept the whole WhatsApp link (…/t/<token> or …/portal/<token>) or just
+    // the token. Pass tokens are long (43 chars) — never truncate them.
+    const raw = tokenInput.trim();
+    const fromLink = raw.match(/\/(?:t|portal)\/([A-Za-z0-9_-]+)/);
+    const token = (fromLink ? fromLink[1] : raw).replace(/[^A-Za-z0-9_-]/g, '');
+    if (token.length < 20) {
+      toast.error('Please paste the full pass link your PG sent you on WhatsApp');
       return;
     }
-    router.push(`/t/${token}`);
+    router.push(`/t/${encodeURIComponent(token)}`);
   };
 
   return (
@@ -434,23 +438,23 @@ export default function LandingPage() {
               Staying at a <span className="text-gradient">PG?</span>
             </h2>
             <p className="mx-auto mt-1.5 max-w-sm text-[13.5px] font-medium leading-relaxed text-muted">
-              Enter the 12-character token from your WhatsApp rent link to view your rent status or download your HRA receipt.
+              Paste the pass link your PG sent you on WhatsApp to view your rent status or download your HRA receipt.
             </p>
 
             <form onSubmit={handleLookup} className="mt-5 space-y-3 text-left">
               <Input
-                label="Resident portal token"
+                label="Your pass link"
                 leading={<KeyRound />}
                 type="text"
                 inputMode="text"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                maxLength={16}
-                placeholder="abcd1234efgh"
+                maxLength={300}
+                placeholder="https://…/t/…"
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value.trim())}
-                className="font-mono tracking-[0.15em] placeholder:tracking-normal"
+                className="font-mono"
               />
               <Button type="submit" variant="solid" size="full" className="!h-12 text-[15px]">
                 Open my portal

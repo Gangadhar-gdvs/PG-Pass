@@ -33,6 +33,8 @@ export function aggregateTrend(records: RentRecord[], periods: string[]): Period
 
   for (const r of records) {
     if (!r.period) continue;
+    // A cancelled bill (resident moved out before the month) was never owed.
+    if (r.status === 'cancelled') continue;
     const bucket = byPeriod.get(r.period);
     if (!bucket) continue;
     bucket.due += r.amountDuePaise ?? 0;

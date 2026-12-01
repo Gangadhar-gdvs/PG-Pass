@@ -81,8 +81,13 @@ export class SubscriptionsService {
       const limits = PLAN_LIMITS[targetPlan] || PLAN_LIMITS.free;
 
       // Calculate expiration: 30 days for monthly, 365 days for yearly
+      // A RENEWAL of the same plan extends from the current expiry when it is
+      // still in the future — renewing early must not forfeit the paid days left.
       const days = reqData.billingCycle === 'yearly' ? 365 : 30;
-      const expiresAt = new Date();
+      const currentExpiry = ownerDoc.data()?.subscriptionExpiresAt as Timestamp | undefined;
+      const currentExpiryMs = currentExpiry?.toMillis?.() ?? 0;
+      const sameplanRenewal = ownerDoc.data()?.plan === targetPlan && currentExpiryMs > Date.now();
+      const expiresAt = new Date(sameplanRenewal ? currentExpiryMs : Date.now());
       expiresAt.setDate(expiresAt.getDate() + days);
 
       // 1. Upgrade owner limits

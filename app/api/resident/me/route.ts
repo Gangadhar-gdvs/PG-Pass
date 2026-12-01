@@ -16,7 +16,11 @@ export const GET = withErrorHandler(
         residentsService.getResident(uid),
         residentsService.myTenanciesEnriched(uid),
       ]);
-      return NextResponse.json({ resident, tenancies });
+      // Explicit DTO — never the raw residents doc (session bookkeeping etc.).
+      return NextResponse.json({
+        resident: resident ? { id: resident.id, name: resident.name, phone: resident.phone, email: resident.email ?? null } : null,
+        tenancies,
+      });
     },
     { roles: ['resident'] }
   )

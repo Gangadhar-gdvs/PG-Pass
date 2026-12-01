@@ -160,9 +160,9 @@ export default function ProfilePage() {
       {/* Occupancy */}
       {summary && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile icon="bed" tint="sky" label="Total Beds" value={summary.totalBeds} href="/dashboard" />
+          <StatTile icon="bed" tint="sky" label="Total Beds" value={summary.totalBeds} href="/beds" />
           <StatTile icon="users" tint="violet" label="Occupied" value={summary.occupiedBeds} href="/tenants" />
-          <StatTile icon="house" tint="slate" label="Vacant" value={summary.vacantBeds} href="/dashboard" />
+          <StatTile icon="house" tint="slate" label="Vacant" value={summary.vacantBeds} href="/beds?status=vacant" />
           <StatTile icon="chart" tint="mint" label="Occupancy" value={`${Math.round(summary.occupancyRate)}%`} href="/analytics" />
         </div>
       )}

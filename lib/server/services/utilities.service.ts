@@ -476,6 +476,10 @@ export class UtilitiesService {
           skip('A payment from this resident is awaiting your verification. Confirm or reject it first, then apply again.');
           continue;
         }
+        if (record.status === RENT_STATUS.CANCELLED) {
+          skip('This resident has moved out — their bill for this month was cancelled.');
+          continue;
+        }
 
         const due = record.amountDuePaise ?? lineSum(items);
         const wasPaid = record.status === RENT_STATUS.PAID;

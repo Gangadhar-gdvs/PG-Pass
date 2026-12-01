@@ -33,6 +33,8 @@ export default function robots(): MetadataRoute.Robots {
           '/api/',
           '/admin',
           '/dashboard',
+          '/beds',
+          '/requests',
           '/tenants',
           '/guests',
           '/analytics',

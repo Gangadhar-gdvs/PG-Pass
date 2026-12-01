@@ -10,25 +10,30 @@ import type { SuperAdminPgOverview } from '@/lib/server/services/adminOverview.s
 /**
  * Platform Analytics card matching the two-zone reference layout:
  *  - Left: Occupancy DonutChart + occupied/vacant legend
- *  - Right: Real per-PG occupancy & rent collection curve + collected/pending summary
+ *  - Right: Real per-PG occupancy curve + this month's paid/pending bill counts
+ * All figures come from per-PG COUNT/SUM aggregations (no list reads).
  */
 export function AdminAnalyticsCard({
   occupancyPct,
-  totalResidents,
+  occupiedBeds,
   totalBeds,
-  loadedCollected,
-  loadedPending,
+  paidBills,
+  pendingBills,
+  occupiedRent,
   allPgs,
 }: {
   occupancyPct: number;
-  totalResidents: number;
+  occupiedBeds: number;
   totalBeds: number;
-  loadedCollected: number;
-  loadedPending: number;
+  /** This month's paid / pending rent bills across the loaded PGs. */
+  paidBills: number;
+  pendingBills: number;
+  /** Monthly rent of occupied beds across the loaded PGs (₹). */
+  occupiedRent: number;
   allPgs: SuperAdminPgOverview[];
 }) {
   const gradId = useId().replace(/:/g, '');
-  const vacantBeds = Math.max(0, totalBeds - totalResidents);
+  const vacantBeds = Math.max(0, totalBeds - occupiedBeds);
 
   // Build real points from loaded PGs (up to 6 PGs) — zero fabricated values.
   const samplePgs = allPgs.slice(0, 6);
@@ -100,16 +105,16 @@ export function AdminAnalyticsCard({
           </div>
           <div className="w-full min-w-0 flex-1">
             <div className="divide-y divide-line">
-              <LegendRow dot="bg-brand" label="Occupied" value={fmtCount(totalResidents)} />
+              <LegendRow dot="bg-brand" label="Occupied" value={fmtCount(occupiedBeds)} />
               <LegendRow dot="bg-brand-200" label="Vacant" value={fmtCount(vacantBeds)} />
               <LegendRow dot="bg-info" label="Total beds" value={fmtCount(totalBeds)} />
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] font-bold">
               <span className="text-success-ink font-mono-numbers">
-                Collected: {formatCurrency(loadedCollected)}
+                Paid bills: {fmtCount(paidBills)}
               </span>
               <span className="text-warning-ink font-mono-numbers">
-                Pending: {formatCurrency(loadedPending)}
+                Pending bills: {fmtCount(pendingBills)}
               </span>
             </div>
           </div>
@@ -121,8 +126,12 @@ export function AdminAnalyticsCard({
             <span className="text-[11.5px] font-bold text-ink-2">
               {allPgs.length > 0 ? `PG Occupancy (${samplePgs.length} shown)` : 'PG Occupancy'}
             </span>
-            <span className="inline-flex items-center rounded-full bg-[image:var(--grad-brand)] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_6px_14px_-6px_rgba(106,43,234,0.65)] font-mono-numbers">
-              {formatCurrency(loadedCollected)}
+            <span
+              title="Monthly rent from occupied beds"
+              className="inline-flex items-center rounded-full bg-[image:var(--grad-brand)] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_6px_14px_-6px_rgba(106,43,234,0.65)] font-mono-numbers"
+            >
+              {formatCurrency(occupiedRent)}
+              <span className="sr-only"> monthly rent from occupied beds</span>
             </span>
           </div>
 

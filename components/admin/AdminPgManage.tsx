@@ -1,72 +1,68 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import type { SuperAdminPgOverview } from '@/lib/server/services/adminOverview.service';
+import React, { useState } from 'react';
 import {
   ALL_STAFF_PERMISSIONS,
   STAFF_PERMISSION_LABELS,
   StaffPermission,
 } from '@/lib/constants/permissions';
 import { ShieldCheck, Lock, Unlock, Trash2, Star, Save } from 'lucide-react';
-import type { Expense } from '@/types';
+import type { Owner } from '@/types';
 import { errorMessage } from '@/lib/utils';
-import { apiGet, apiPost } from '@/lib/client/api';
+import { apiPost } from '@/lib/client/api';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Skeleton } from '@/components/ui/skeleton';
-import { SectionCard, InfoBanner } from '@/components/ui/dashboard-kit';
+import { SectionCard } from '@/components/ui/dashboard-kit';
 import { Icon3D, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-
-/** Shape of the admin pg-detail history payload (counts + expense soft-delete flags). */
-interface PgDetail {
-  rentRecords?: unknown[];
-  deposits?: unknown[];
-  expenses?: Expense[];
-  maintenance?: unknown[];
-  reviews?: unknown[];
-  logs?: unknown[];
-}
+import type { AdminPgDetail, AdminStaffSummary } from './adminTypes';
 
 /**
- * Admin per-PG management + history. Admin can act on the owner's behalf:
- * edit owner settings, set any staff member's permissions, and
- * suspend/reactivate/revoke staff. Also shows full history (rent, deposits,
- * expenses, maintenance, reviews, logs). All actions are admin-gated + logged.
+ * Admin per-PG management + history (on `/admin/pgs/[ownerId]`). With
+ * `pg.manage` the admin can act on the owner's behalf: edit owner settings,
+ * set any staff member's permissions, and suspend/reactivate/revoke staff.
+ * Without it the staff list and history are read-only. All actions are
+ * admin-gated server-side (`/api/admin/manage`) and logged.
  */
-export function AdminPgManage({ pg, onChanged }: { pg: SuperAdminPgOverview; onChanged?: () => void }) {
-  const ownerId = pg.owner.id;
-  const [detail, setDetail] = useState<PgDetail | null>(null);
+export function AdminPgManage({
+  owner,
+  staff,
+  history,
+  canManage,
+  onChanged,
+}: {
+  owner: Owner;
+  staff: AdminStaffSummary[];
+  history: AdminPgDetail['history'];
+  canManage: boolean;
+  onChanged?: () => void;
+}) {
+  const ownerId = owner.id;
   const [askConfirm, confirmDialogEl] = useConfirm();
-  const [loadingDetail, setLoadingDetail] = useState(true);
   const [busy, setBusy] = useState(false);
 
   // Editable owner fields.
-  const [name, setName] = useState(pg.owner.name || '');
-  const [phone, setPhone] = useState(pg.owner.phone || '');
-  const [upiId, setUpiId] = useState(pg.owner.upiId || '');
+  const [name, setName] = useState(owner.name || '');
+  const [phone, setPhone] = useState(owner.phone || '');
+  const [upiId, setUpiId] = useState(owner.upiId || '');
+  // Re-seed the form when the saved owner changes (after a save / reload) —
+  // "adjust state during render", not an effect.
+  const ownerKey = `${owner.id}|${owner.name}|${owner.phone}|${owner.upiId}`;
+  const [seededKey, setSeededKey] = useState(ownerKey);
+  if (seededKey !== ownerKey) {
+    setSeededKey(ownerKey);
+    setName(owner.name || '');
+    setPhone(owner.phone || '');
+    setUpiId(owner.upiId || '');
+  }
 
   // Per-staff permission editing state.
   const [editPermsUid, setEditPermsUid] = useState<string | null>(null);
   const [permSet, setPermSet] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    // Defer so setState runs after commit, not in the effect body (cascading-render lint rule).
-    queueMicrotask(() => {
-      setName(pg.owner.name || '');
-      setPhone(pg.owner.phone || '');
-      setUpiId(pg.owner.upiId || '');
-      setLoadingDetail(true);
-    });
-    apiGet<PgDetail>(`/api/admin/pg-detail?ownerId=${encodeURIComponent(ownerId)}`)
-      .then(setDetail)
-      .catch(() => setDetail(null))
-      .finally(() => setLoadingDetail(false));
-  }, [ownerId, pg.owner.name, pg.owner.phone, pg.owner.upiId]);
 
   const post = async (bodyObj: Record<string, unknown>, okMsg: string) => {
     setBusy(true);
@@ -76,7 +72,7 @@ export function AdminPgManage({ pg, onChanged }: { pg: SuperAdminPgOverview; onC
       onChanged?.();
       return true;
     } catch (e: unknown) {
-      toast.error(errorMessage(e, 'Action failed'));
+      toast.error(errorMessage(e, 'That change could not be saved. Please try again.'));
       return false;
     } finally {
       setBusy(false);
@@ -94,31 +90,32 @@ export function AdminPgManage({ pg, onChanged }: { pg: SuperAdminPgOverview; onC
     if (ok) setEditPermsUid(null);
   };
 
-
   return (
     <div className="space-y-4">
       {/* Owner settings (admin act-as-owner) */}
-      <SectionCard title="Owner settings" icon="person">
-        <p className="-mt-1 mb-3 text-[12.5px] font-medium text-muted">Edit the owner&apos;s profile on their behalf.</p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Input label="Owner name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Owner name" />
-          <Input label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" inputMode="tel" />
-          <Input label="UPI ID" value={upiId} onChange={(e) => setUpiId(e.target.value)} placeholder="UPI ID" />
-        </div>
-        <div className="mt-4 flex justify-end">
-          <Button onClick={saveOwner} disabled={busy} className="w-full sm:w-auto">
-            <Save className="h-4 w-4" /> Save owner
-          </Button>
-        </div>
-      </SectionCard>
+      {canManage && (
+        <SectionCard title="Owner settings" icon="person">
+          <p className="-mt-1 mb-3 text-[12.5px] font-medium text-muted">Edit the owner&apos;s profile on their behalf.</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Input label="Owner name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Owner name" />
+            <Input label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" inputMode="tel" />
+            <Input label="UPI ID" value={upiId} onChange={(e) => setUpiId(e.target.value)} placeholder="UPI ID" />
+          </div>
+          <div className="mt-4 flex justify-end">
+            <Button onClick={saveOwner} disabled={busy} className="w-full sm:w-auto">
+              <Save className="h-4 w-4" /> Save owner
+            </Button>
+          </div>
+        </SectionCard>
+      )}
 
       {/* Staff management */}
-      <SectionCard title={`Staff (${pg.staff.length})`} icon="staff">
-        {pg.staff.length === 0 ? (
+      <SectionCard title={`Staff (${staff.length})`} icon="staff">
+        {staff.length === 0 ? (
           <EmptyState icon3d="staff" title="No staff for this PG." className="py-6" />
         ) : (
           <div className="divide-y divide-line">
-            {pg.staff.map((s) => {
+            {staff.map((s) => {
               const statusVariant = s.deleted ? 'vacant' : s.accountStatus === 'active' ? 'paid' : 'danger';
               const statusLabel = s.deleted ? 'Revoked' : s.accountStatus;
               return (
@@ -149,7 +146,7 @@ export function AdminPgManage({ pg, onChanged }: { pg: SuperAdminPgOverview; onC
                         </div>
                       </div>
                     </div>
-                    {!s.deleted && (
+                    {canManage && !s.deleted && (
                       <div className="flex shrink-0 flex-wrap items-center gap-2 pl-13 sm:pl-0">
                         <Button
                           variant="soft"
@@ -204,7 +201,7 @@ export function AdminPgManage({ pg, onChanged }: { pg: SuperAdminPgOverview; onC
                     )}
                   </div>
 
-                  {editPermsUid === s.uid && (
+                  {canManage && editPermsUid === s.uid && (
                     <div className="well mt-3 space-y-2.5 p-3 animate-pop">
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {ALL_STAFF_PERMISSIONS.map((p) => {
@@ -249,34 +246,20 @@ export function AdminPgManage({ pg, onChanged }: { pg: SuperAdminPgOverview; onC
 
       {/* History */}
       <SectionCard title="History" icon="clock">
-        {loadingDetail ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" aria-label="Loading history">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} className="h-[84px] rounded-2xl" />
-            ))}
-          </div>
-        ) : !detail ? (
-          <InfoBanner tone="danger" title="Could not load history." />
-        ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 stagger">
-            <HistoryStat icon="rupee" tint="mint" label="Rent records" value={detail.rentRecords?.length || 0} />
-            <HistoryStat icon="wallet" tint="violet" label="Deposits" value={detail.deposits?.length || 0} />
-            <HistoryStat
-              icon="wallet-orange"
-              tint="peach"
-              label="Expenses"
-              value={`${detail.expenses?.filter((e) => !e.deletedAt).length || 0}`}
-              sub={
-                detail.expenses?.some((e) => e.deletedAt)
-                  ? `${detail.expenses.filter((e) => e.deletedAt).length} removed`
-                  : undefined
-              }
-            />
-            <HistoryStat icon="wrench" tint="sky" label="Maintenance" value={detail.maintenance?.length || 0} />
-            <HistoryStat icon="star" tint="amber" label="Reviews" value={detail.reviews?.length || 0} />
-            <HistoryStat icon="report" tint="indigo" label="Log events" value={detail.logs?.length || 0} />
-          </div>
-        )}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 stagger">
+          <HistoryStat icon="rupee" tint="mint" label="Rent records" value={history.rentRecords} />
+          <HistoryStat icon="wallet" tint="violet" label="Deposits" value={history.deposits} />
+          <HistoryStat
+            icon="wallet-orange"
+            tint="peach"
+            label="Expenses"
+            value={history.expenses}
+            sub={history.expensesRemoved > 0 ? `${history.expensesRemoved} removed` : undefined}
+          />
+          <HistoryStat icon="wrench" tint="sky" label="Maintenance" value={history.maintenance} />
+          <HistoryStat icon="star" tint="amber" label="Reviews" value={history.reviews} />
+          <HistoryStat icon="report" tint="indigo" label="Log events" value={history.logs} />
+        </div>
       </SectionCard>
       {confirmDialogEl}
     </div>

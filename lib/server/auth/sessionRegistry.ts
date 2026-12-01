@@ -1,6 +1,23 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
+import crypto from 'crypto';
+
+/**
+ * Explicit logout writes a TOMBSTONE id rather than deleting the field: with no
+ * id registered, `isSessionCurrent` lets any cookie through ("never tracked"),
+ * so logging out used to re-validate every superseded or copied session cookie.
+ * A tombstone matches no cookie, yet reads as "no active session" for login.
+ */
+const LOGGED_OUT_PREFIX = 'loggedout:';
+const isTombstone = (v: string | null | undefined) => !!v && v.startsWith(LOGGED_OUT_PREFIX);
+
+async function rawSessionId(role: Role, uid: string): Promise<string | null | undefined> {
+  const ref = sessionDocRef(role, uid);
+  if (!ref) return undefined;
+  const snap = await ref.get();
+  return (snap.exists ? (snap.data()?.currentSessionId as string | undefined) : undefined) || null;
+}
 
 /**
  * Single-active-session registry (one login per account — Jio/Hotstar style).
@@ -25,10 +42,9 @@ function sessionDocRef(role: Role, uid: string) {
 
 /** Read the currently-registered session id for a user (null if none/exempt). */
 export async function getActiveSessionId(role: Role, uid: string): Promise<string | null> {
-  const ref = sessionDocRef(role, uid);
-  if (!ref) return null;
-  const snap = await ref.get();
-  return (snap.exists ? (snap.data()?.currentSessionId as string | undefined) : undefined) || null;
+  const raw = await rawSessionId(role, uid);
+  // A logout tombstone means "nobody is signed in" for the login prompt.
+  return raw && !isTombstone(raw) ? raw : null;
 }
 
 /** Register a new active session, superseding any previous device. */
@@ -55,7 +71,10 @@ export async function clearActiveSession(role: Role, uid: string): Promise<void>
   const ref = sessionDocRef(role, uid);
   if (!ref) return;
   await ref
-    .update({ currentSessionId: FieldValue.delete(), currentSessionDevice: FieldValue.delete() })
+    .update({
+      currentSessionId: `${LOGGED_OUT_PREFIX}${crypto.randomUUID()}`,
+      currentSessionDevice: FieldValue.delete(),
+    })
     .catch(() => {});
 }
 
@@ -68,9 +87,9 @@ export async function isSessionCurrent(
   uid: string,
   sessionId: string | undefined
 ): Promise<boolean> {
-  const ref = sessionDocRef(role, uid);
-  if (!ref) return true; // exempt roles are always "current"
-  const active = await getActiveSessionId(role, uid);
-  if (!active) return true; // nothing registered yet → don't lock anyone out
+  if (!sessionDocRef(role, uid)) return true; // exempt roles are always "current"
+  const active = await rawSessionId(role, uid);
+  if (!active) return true; // never tracked (legacy account) → don't lock anyone out
+  if (isTombstone(active)) return false; // logged out → every old cookie is dead
   return !!sessionId && sessionId === active;
 }

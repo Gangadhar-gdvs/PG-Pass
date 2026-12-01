@@ -79,20 +79,22 @@ export function computeDashboardStats(
   let verifyCount = 0;
 
   beds.forEach((bed) => {
-    // Skip vacant and guests (guests are billed separately, no monthly record).
-    if (bed.status === 'vacant' || bed.status === 'guest') return;
+    // Skip vacant and maintenance beds (nobody to bill) and guests (billed
+    // separately, no monthly record).
+    if (bed.status === 'vacant' || bed.status === 'maintenance' || bed.status === 'guest') return;
 
     // Status from the selected month's record (via tenant), not bed.status.
     const record = bed.tenantId ? recordByTenant.get(bed.tenantId) : undefined;
+    // No bill for this month (e.g. before bills were generated, or a month the
+    // resident wasn't billed) is neither collected nor owed — the same rule as
+    // the "No bill" badge on the bed card. A cancelled bill likewise.
+    if (!record || record.status === 'cancelled') return;
     const isPaid = record?.status === 'paid';
     const isVerify = record?.status === 'verify';
 
-    // Prefer the record's real amounts (honours partial payments + prorating) and
-    // fall back to the bed's configured monthly rent when no record exists yet.
-    const paidRupees = record ? Math.round((record.amountPaidPaise ?? 0) / 100) : 0;
-    const dueRupees = record
-      ? Math.round((record.amountDuePaise ?? 0) / 100)
-      : bed.monthlyRent || 0;
+    // The record's real amounts (honours partial payments + prorating).
+    const paidRupees = Math.round((record.amountPaidPaise ?? 0) / 100);
+    const dueRupees = Math.round((record.amountDuePaise ?? 0) / 100);
 
     if (isPaid) {
       paidCount++;

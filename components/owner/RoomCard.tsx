@@ -6,14 +6,17 @@ import { formatCurrency, getWhatsAppLink } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { IconTile, type Tint } from '@/components/brand/Icon3D';
-import { TileIconButton, activateOnKey } from './BedCard';
+import { TileIconButton, activateOnKey, bedTileLabel } from './BedCard';
 import {
   UserPlus,
   Send,
   Users,
   ChevronRight,
   Snowflake,
+  Wrench,
 } from 'lucide-react';
+import { balanceDuePaise } from '@/lib/client/rentStatus';
+import { bedPeriodStatus, type BedPeriodStatus } from './beds/bedStatus';
 
 export interface RoomData {
   roomNumber: string;
@@ -23,9 +26,22 @@ export interface RoomData {
   beds: Bed[];
   monthlyRent: number;
   vacantCount: number;
+  /** Beds holding a resident or guest. */
   occupiedCount: number;
+  /** Beds under maintenance (neither free nor occupied). */
+  maintenanceCount?: number;
   totalCapacity: number;
 }
+
+const ROW_TINT: Record<BedPeriodStatus, Tint> = {
+  vacant: 'slate',
+  maintenance: 'amber',
+  guest: 'sky',
+  paid: 'mint',
+  verify: 'violet',
+  noBill: 'slate',
+  due: 'peach',
+};
 
 // Sharing-format labels. One violet badge style for every format (the system
 // reserves green / orange / red for rent status), the label carries the type.
@@ -51,6 +67,13 @@ interface RoomCardProps {
   onVerifyProof: (bed: Bed, record: RentRecord) => void;
   onVacate: (bed: Bed) => void;
   onSelectBed?: (bed: Bed) => void;
+  /** Show "Assign" on vacant beds (owner / Manage residents). Default true. */
+  canAssign?: boolean;
+  /** Show the WhatsApp rent reminder shortcut (owner / Collect rent). Default true. */
+  canCollect?: boolean;
+  /** Viewer can't read rent (staff without rent/resident permission): show a
+   *  neutral "Occupied" instead of a misleading "No bill". */
+  rentHidden?: boolean;
 }
 
 export function RoomCard({
@@ -61,11 +84,15 @@ export function RoomCard({
   ownerUpi,
   onAddTenant,
   onSelectBed,
+  canAssign = true,
+  canCollect = true,
+  rentHidden = false,
 }: RoomCardProps) {
   const shareLabel = SHARING_LABEL[room.sharingType] || `${room.sharingType}-Share`;
 
-  const isAllVacant = room.occupiedCount === 0;
+  const isAllVacant = room.vacantCount === room.totalCapacity;
   const isFull = room.vacantCount === 0;
+  const fullyOccupied = room.occupiedCount === room.totalCapacity;
 
   // Occupancy pill: empty → lilac, partly available → info blue, full → violet.
   const occupancyVariant: NonNullable<BadgeProps['variant']> = isAllVacant
@@ -78,8 +105,12 @@ export function RoomCard({
     e.stopPropagation();
     if (!bed.tenantPhone) return;
 
+    // Quote what is actually outstanding on this month's bill (part payments
+    // and utility shares included); bed rent only when there's no bill yet.
+    const record = bed.tenantId ? recordByTenant.get(bed.tenantId) : undefined;
+    const amountRupees = record ? balanceDuePaise(record) / 100 : bed.monthlyRent;
     const message = `Namaste ${bed.tenantName || 'Resident'} ji 🙏,\n\nFriendly reminder from ${pgName}: rent of ${formatCurrency(
-      bed.monthlyRent
+      amountRupees
     )} for Bed ${bed.bedLabel} (Room ${room.roomNumber}) is due.\n\nPlease pay to UPI: ${ownerUpi || 'our PG UPI'}.\n\nThank you,\n${ownerName || 'PG Management'}`;
 
     const link = getWhatsAppLink(bed.tenantPhone, message);
@@ -100,8 +131,10 @@ export function RoomCard({
             <Badge variant={occupancyVariant} dot>
               {isAllVacant
                 ? `All ${room.totalCapacity} Vacant`
-                : isFull
+                : fullyOccupied
                 ? `Full (${room.totalCapacity}/${room.totalCapacity})`
+                : isFull
+                ? 'No beds free'
                 : `${room.vacantCount}/${room.totalCapacity} Available`}
             </Badge>
           </div>
@@ -132,14 +165,17 @@ export function RoomCard({
       {/* Visual Occupancy Progress Bar */}
       <div className="flex w-full items-center gap-1">
         {room.beds.map((bed) => {
-          const isOccupied = bed.status !== 'vacant';
+          const isMaintenance = bed.status === 'maintenance';
+          const isOccupied = bed.status !== 'vacant' && !isMaintenance;
           return (
             <div
               key={bed.id}
               className={`h-2 flex-1 rounded-full transition-all ${
-                isOccupied ? 'bg-[image:var(--grad-brand)]' : 'bg-lilac-2'
+                isOccupied ? 'bg-[image:var(--grad-brand)]' : isMaintenance ? 'bg-warning-line' : 'bg-lilac-2'
               }`}
-              title={`${bed.bedLabel}: ${isOccupied ? bed.tenantName || 'Occupied' : 'Vacant'}`}
+              title={`${bed.bedLabel}: ${
+                isOccupied ? bed.tenantName || 'Occupied' : isMaintenance ? 'Under maintenance' : 'Vacant'
+              }`}
             />
           );
         })}
@@ -148,39 +184,31 @@ export function RoomCard({
       {/* BEDS LIST INSIDE THE ROOM */}
       <div className="space-y-2">
         {room.beds.map((bed) => {
-          // Payment status comes ONLY from the selected month's record (not the
-          // bed's month-agnostic denormalized status), so navigating months shows
-          // real per-month data. An occupied bed with no record this month has no
-          // bill for that period.
+          // Payment status comes ONLY from the selected month's record (via the
+          // bed's resident), never the bed's month-agnostic status. A cancelled
+          // bill (voided after a move-out) is "no bill", never "due".
           const record = bed.tenantId ? recordByTenant.get(bed.tenantId) : undefined;
-          const isVacant = bed.status === 'vacant';
-          const isGuest = bed.status === 'guest';
-          const isPaid = record?.status === 'paid';
-          const isVerify = record?.status === 'verify';
-          const noBill = !isVacant && !isGuest && !record;
-
+          const status = bedPeriodStatus(bed, record);
+          const isVacant = status === 'vacant';
+          const isMaintenance = status === 'maintenance';
+          const isGuest = status === 'guest';
+          const isPaid = status === 'paid';
+          const isVerify = status === 'verify';
+          const noBill = status === 'noBill';
           // Row tint encodes status: paid → mint · due → peach · verify → violet
-          // · vacant / no bill → slate · guest → sky.
-          const tint: Tint = isVacant
-            ? 'slate'
-            : isGuest
-            ? 'sky'
-            : isPaid
-            ? 'mint'
-            : isVerify
-            ? 'violet'
-            : noBill
-            ? 'slate'
-            : 'peach';
+          // · vacant / no bill → slate · guest → sky · maintenance → amber.
+          const tint: Tint = ROW_TINT[status];
+          const openRow = () =>
+            onSelectBed ? onSelectBed(bed) : isVacant && canAssign ? onAddTenant(bed) : undefined;
 
           return (
             <div
               key={bed.id}
               role="button"
               tabIndex={0}
-              aria-label={`Bed ${bed.bedLabel}${isVacant ? ', vacant' : bed.tenantName ? `, ${bed.tenantName}` : ''} — open details`}
-              onClick={() => (onSelectBed ? onSelectBed(bed) : isVacant ? onAddTenant(bed) : undefined)}
-              onKeyDown={activateOnKey(() => (onSelectBed ? onSelectBed(bed) : isVacant ? onAddTenant(bed) : undefined))}
+              aria-label={bedTileLabel(bed, status)}
+              onClick={openRow}
+              onKeyDown={activateOnKey(openRow)}
               className={`tint-card tint-${tint} group/bed relative flex min-h-14 cursor-pointer items-center justify-between gap-2 py-2 pl-2.5 pr-2 press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                 isVacant ? 'border-dashed border-line-strong' : ''
               }`}
@@ -192,10 +220,10 @@ export function RoomCard({
                 </span>
 
                 <div className="min-w-0">
-                  {isVacant ? (
+                  {isVacant || isMaintenance ? (
                     <div>
                       <span className="block truncate text-[13px] font-bold text-ink-2">
-                        Available Bed
+                        {isMaintenance ? 'Under maintenance' : 'Available Bed'}
                       </span>
                       <span className="block font-mono-numbers text-[11.5px] font-medium text-muted">
                         {formatCurrency(bed.monthlyRent)}/mo
@@ -216,7 +244,17 @@ export function RoomCard({
 
               {/* Status Badge & Actions */}
               <div className="flex shrink-0 items-center gap-1.5">
-                {isVacant ? (
+                {isMaintenance ? (
+                  <>
+                    <Badge variant="default">
+                      <Wrench className="h-3 w-3" />
+                      Maintenance
+                    </Badge>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-ink-2/50 transition-colors group-hover/bed:text-brand" />
+                  </>
+                ) : isVacant && !canAssign ? (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-ink-2/50 transition-colors group-hover/bed:text-brand" />
+                ) : isVacant ? (
                   <Button
                     variant="outline"
                     onClick={(e) => {
@@ -237,13 +275,13 @@ export function RoomCard({
                     ) : isVerify ? (
                       <Badge variant="verify" dot>Verify</Badge>
                     ) : noBill ? (
-                      <Badge variant="default">No bill</Badge>
+                      <Badge variant="default">{rentHidden ? 'Occupied' : 'No bill'}</Badge>
                     ) : (
                       <Badge variant="pending" dot>Due</Badge>
                     )}
 
                     {/* Quick WhatsApp Reminder — only when there's a due bill this month */}
-                    {!isGuest && !isPaid && !isVerify && !noBill && bed.tenantPhone && (
+                    {canCollect && !isGuest && !isPaid && !isVerify && !noBill && bed.tenantPhone && (
                       <TileIconButton
                         title="Send WhatsApp Reminder"
                         className="text-success-ink"

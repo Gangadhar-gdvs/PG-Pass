@@ -51,7 +51,7 @@ export interface GuestStay {
   recordedBy: string;
   createdAt?: Timestampish;
 }
-export type RentStatus = 'pending' | 'verify' | 'paid';
+export type RentStatus = 'pending' | 'verify' | 'paid' | 'cancelled';
 
 export interface LineItem {
   label: string;
@@ -128,25 +128,60 @@ export interface SupportMessage {
 export interface Resident {
   id: string; // Firebase Auth UID
   name: string;
-  phone: string; // cleaned 10-digit; the key that links to tenant records
+  phone: string; // cleaned 10-digit CONTACT number — never links or unlocks a stay
   email?: string;
   createdAt?: Timestampish;
   updatedAt?: Timestampish;
 }
 
 /** A resident's request to join a PG they discovered publicly. */
+/**
+ * Join-request lifecycle (resident → PG):
+ *   pending ──accept──▶ accepted ──owner confirms a bed──▶ completed (stay created)
+ *      │                   │
+ *      └──decline / resident cancels──▶ declined | cancelled
+ * While `accepted`, owner and resident talk in the request's message thread
+ * before the owner confirms the exact room/bed. `approved` is the legacy name
+ * of `accepted` (read-compatible).
+ */
+export type JoinRequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'completed';
+
 export interface JoinRequest {
   id: string;
   propertyId: string;
   ownerId: string;
-  residentId: string;
+  residentId: string; // the requesting resident's auth uid
   residentName: string;
-  residentPhone: string;
+  residentPhone: string; // as typed by the resident (unverified)
   message?: string;
-  status: 'pending' | 'approved' | 'declined';
+  preferredSharing?: string; // e.g. '2' for 2-sharing
+  preferredMoveIn?: string; // YYYY-MM-DD
+  status: JoinRequestStatus | 'approved';
+  declineReason?: string;
   createdAt?: Timestampish;
+  updatedAt?: Timestampish;
+  acceptedAt?: Timestampish;
   reviewedAt?: Timestampish;
   reviewedBy?: string;
+  closedAt?: Timestampish;
+  // Set when the owner confirms a room (status → completed).
+  tenantId?: string;
+  bedId?: string;
+  roomNumber?: string;
+  bedLabel?: string;
+  // Thread bookkeeping
+  lastMessageAt?: Timestampish;
+  lastMessageBy?: 'owner' | 'resident';
+  unreadOwner?: number;
+  unreadResident?: number;
+}
+
+export interface JoinRequestMessage {
+  id: string;
+  from: 'owner' | 'resident';
+  senderUid: string;
+  text: string;
+  createdAt?: Timestampish;
 }
 
 export interface Property {
@@ -214,6 +249,9 @@ export interface Bed {
 export interface Tenant {
   id: string;
   ownerId: string;
+  /** Resident app account this stay belongs to — set when the stay was created
+   *  from that account's join request (account-based link, no phone guessing). */
+  residentUid?: string;
   propertyId?: string; // defaults to ownerId (primary property) for legacy data
   ownerName?: string;
   bedId: string;
@@ -287,6 +325,7 @@ export type NotificationType =
   | 'maintenance'
   | 'moveout'
   | 'custom'
+  | 'join_request'
   | 'system';
 export interface UserNotification {
   id: string;
@@ -434,6 +473,10 @@ export interface RentRecord {
   lastRemindedAt?: Timestampish;
   reversedAt?: Timestampish;
   reversalReason?: string;
+  /** Amount already paid when the bill was settled — what a reversal restores. */
+  paidBeforeSettlePaise?: number;
+  cancelledAt?: Timestampish;
+  cancelReason?: 'moved_out' | 'resident_removed';
   createdAt?: Timestampish;
   updatedAt?: Timestampish;
 }

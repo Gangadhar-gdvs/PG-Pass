@@ -10,7 +10,13 @@ import { userNotificationsService } from '@/lib/server/services/userNotification
 export const GET = withErrorHandler(
   withAuth(
     withRateLimit(
-      async (_req: NextRequest, ctx: { auth: AuthContext }) => {
+      async (req: NextRequest, ctx: { auth: AuthContext }) => {
+        // `?countOnly=1` — the header bell only needs the badge number: one
+        // aggregation read instead of up to 50 document reads per navigation.
+        if (req.nextUrl.searchParams.get('countOnly') === '1') {
+          const unreadCount = await userNotificationsService.unreadCount(ctx.auth.uid);
+          return NextResponse.json({ unreadCount });
+        }
         const [notifications, unreadCount] = await Promise.all([
           userNotificationsService.listForUser(ctx.auth.uid, { limit: 50 }),
           userNotificationsService.unreadCount(ctx.auth.uid),

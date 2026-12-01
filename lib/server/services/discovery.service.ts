@@ -1,8 +1,7 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
-import { JoinRequest, PropertyPhoto, Timestampish } from '@/types';
-import { recordEvent } from './systemLogs.service';
+import { PropertyPhoto, Timestampish } from '@/types';
 import { tsToDate, tsToMillis } from '@/lib/utils';
 
 interface PgReviewDoc {
@@ -13,7 +12,7 @@ interface PgReviewDoc {
   text?: string;
   updatedAt?: Timestampish;
 }
-import { Timestamp, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export interface PublicListing {
   propertyId: string;
@@ -66,6 +65,15 @@ function toListing(id: string, data: Record<string, unknown>): PublicListing {
   };
 }
 
+/** Distinct case variants of a typed city for an `in` query (max 30 allowed). */
+export function cityCaseVariants(city: string | undefined): string[] {
+  const raw = (city || '').trim().replace(/\s+/g, ' ');
+  if (!raw) return [];
+  const lower = raw.toLowerCase();
+  const title = lower.replace(/(^|[\s-])([a-z])/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+  return Array.from(new Set([raw, lower, title, raw.toUpperCase()]));
+}
+
 export class DiscoveryService {
   /**
    * Public PG search over listed properties. `city` narrows server-side (indexed);
@@ -74,7 +82,12 @@ export class DiscoveryService {
   async search(params: { city?: string; q?: string; limit?: number }): Promise<PublicListing[]> {
     const lim = Math.min(params.limit || 50, 100);
     let query: Query = adminDb.collection('properties').where('isListed', '==', true);
-    if (params.city) query = query.where('city', '==', params.city.trim());
+    // City is stored as the owner typed it; match the common spellings of what
+    // the resident typed ("bangalore" / "Bangalore" / "BANGALORE") instead of an
+    // exact, case-sensitive equality that silently returned nothing.
+    const cityVariants = cityCaseVariants(params.city);
+    if (cityVariants.length === 1) query = query.where('city', '==', cityVariants[0]);
+    else if (cityVariants.length > 1) query = query.where('city', 'in', cityVariants);
     query = query.limit(lim);
 
     const snap = await query.get();
@@ -116,7 +129,8 @@ export class DiscoveryService {
 
   async getListing(propertyId: string): Promise<PublicListing> {
     const doc = await adminDb.collection('properties').doc(propertyId).get();
-    if (!doc.exists || !doc.data()?.isListed) {
+    // Same visibility as the public detail page: listed AND not hidden by an admin.
+    if (!doc.exists || !doc.data()?.isListed || doc.data()?.features?.discovery === false) {
       throw new AppError(404, 'PG not found or not listed');
     }
     return toListing(doc.id, doc.data()!);
@@ -185,75 +199,8 @@ export class DiscoveryService {
     return { listing, photos, reviews, contact };
   }
 
-  /** A resident requests to join a listed PG. Deduped per resident+property. */
-  async requestJoin(params: {
-    propertyId: string;
-    residentId: string;
-    residentName: string;
-    residentPhone: string;
-    message?: string;
-  }): Promise<JoinRequest> {
-    const listing = await this.getListing(params.propertyId);
-
-    const dedupeId = `${params.propertyId}_${params.residentId}`;
-    const ref = adminDb.collection('join_requests').doc(dedupeId);
-    const existing = await ref.get();
-    if (existing.exists && existing.data()?.status === 'pending') {
-      throw new AppError(409, 'You already have a pending request for this PG');
-    }
-
-    const now = Timestamp.now();
-    const joinReq: JoinRequest = {
-      id: dedupeId,
-      propertyId: params.propertyId,
-      ownerId: listing.ownerId,
-      residentId: params.residentId,
-      residentName: params.residentName,
-      residentPhone: params.residentPhone,
-      message: params.message?.trim().slice(0, 300),
-      status: 'pending',
-      createdAt: now,
-    };
-    await ref.set(joinReq);
-    return joinReq;
-  }
-
-  /** Owner lists pending join requests for their PGs. */
-  async listForOwner(ownerId: string, limit = 50): Promise<JoinRequest[]> {
-    const snap = await adminDb
-      .collection('join_requests')
-      .where('ownerId', '==', ownerId)
-      .where('status', '==', 'pending')
-      .limit(Math.min(limit, 100))
-      .get();
-    return snap.docs
-      .map((d) => ({ ...d.data(), id: d.id } as JoinRequest))
-      .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
-  }
-
-  async review(
-    requestId: string,
-    ownerId: string,
-    action: 'approved' | 'declined',
-    reviewerUid: string
-  ): Promise<void> {
-    const ref = adminDb.collection('join_requests').doc(requestId);
-    const doc = await ref.get();
-    if (!doc.exists) throw new AppError(404, 'Request not found');
-    if ((doc.data() as JoinRequest).ownerId !== ownerId) throw new AppError(403, 'Unauthorized');
-    const req = doc.data() as JoinRequest;
-    await ref.update({ status: action, reviewedAt: Timestamp.now(), reviewedBy: reviewerUid });
-
-    await recordEvent({
-      category: 'discovery',
-      message: `Join request ${action} for ${req.residentName} (${req.residentPhone})`,
-      ownerId,
-      actorUid: reviewerUid,
-      targetId: requestId,
-    });
-    // Approval just signals the owner to create the tenancy (phone links it to
-    // the resident automatically). No tenant doc is auto-created here.
-  }
+  // Join requests live in joinRequests.service.ts (full accept → chat →
+  // confirm-room lifecycle).
 }
 
 export const discoveryService = new DiscoveryService();

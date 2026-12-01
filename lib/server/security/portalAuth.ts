@@ -34,22 +34,7 @@ export async function verifyPortalSession(
   const tokenHash = hashToken(token);
   const now = Date.now();
 
-  // 1. Check portal_lockouts/{tokenHash}
-  const lockoutRef = adminDb.collection('portal_lockouts').doc(tokenHash);
-  const lockoutSnap = await lockoutRef.get();
-  if (lockoutSnap.exists) {
-    const lockoutData = lockoutSnap.data()!;
-    const lockedUntilMs = lockoutData.lockedUntil?.toMillis() || 0;
-    if (lockedUntilMs > now) {
-      const remainingMinutes = Math.ceil((lockedUntilMs - now) / 60000);
-      throw new AppError(
-        429,
-        `Too many failed attempts. Access is locked for ${remainingMinutes} more minute(s).`
-      );
-    }
-  }
-
-  // 2. Fetch portal_tokens/{tokenHash}
+  // 1. Fetch portal_tokens/{tokenHash} first — an unknown token costs no write.
   const portalTokenRef = adminDb.collection('portal_tokens').doc(tokenHash);
   const portalTokenSnap = await portalTokenRef.get();
 
@@ -70,6 +55,40 @@ export async function verifyPortalSession(
   if (tokenData.singleUse && tokenData.usedAt) {
     throw new AppError(404, 'Portal link has already been used');
   }
+
+  // 2. RESERVE this attempt atomically BEFORE evaluating the PIN. The old
+  // read-then-write let many parallel guesses all see "0 attempts" and bypass
+  // the cap; now each guess consumes one of the PORTAL_PIN_MAX_ATTEMPTS slots.
+  const lockoutRef = adminDb.collection('portal_lockouts').doc(tokenHash);
+  const windowMs = PORTAL_PIN_LOCKOUT_MINUTES * 60 * 1000;
+  const attempts = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(lockoutRef);
+    const d = snap.data();
+    const lockedUntilMs = d?.lockedUntil?.toMillis?.() || 0;
+    if (lockedUntilMs > now) {
+      const remainingMinutes = Math.ceil((lockedUntilMs - now) / 60000);
+      throw new AppError(
+        429,
+        `Too many failed attempts. Access is locked for ${remainingMinutes} more minute(s).`
+      );
+    }
+    const windowOpen = (d?.expiresAt?.toMillis?.() || 0) > now;
+    const prev = windowOpen ? d?.attempts || 0 : 0;
+    if (prev >= PORTAL_PIN_MAX_ATTEMPTS) {
+      tx.set(
+        lockoutRef,
+        { lockedUntil: Timestamp.fromMillis(now + windowMs), expiresAt: Timestamp.fromMillis(now + windowMs * 2) },
+        { merge: true }
+      );
+      throw new AppError(429, `Too many failed attempts. Account locked for ${PORTAL_PIN_LOCKOUT_MINUTES} minutes.`);
+    }
+    tx.set(
+      lockoutRef,
+      { attempts: prev + 1, lockedUntil: null, expiresAt: Timestamp.fromMillis(now + windowMs * 2) },
+      { merge: true }
+    );
+    return prev + 1;
+  });
 
   // 3. Load tenant record
   const tenantRef = adminDb.collection('tenants').doc(tokenData.tenantId);
@@ -92,32 +111,16 @@ export async function verifyPortalSession(
   const isPinValid = constantTimeEqual(cleanPin, expectedPin);
 
   if (!isPinValid) {
-    // Handle failed attempt & lockout
-    const currentAttempts = (lockoutSnap.data()?.attempts || 0) + 1;
-    const willLock = currentAttempts >= PORTAL_PIN_MAX_ATTEMPTS;
-    const lockedUntilDate = willLock
-      ? new Date(now + PORTAL_PIN_LOCKOUT_MINUTES * 60 * 1000)
-      : null;
-    const expiresAtDate = new Date(
-      now + PORTAL_PIN_LOCKOUT_MINUTES * 60 * 1000 * 2
-    );
-
-    await lockoutRef.set(
-      {
-        attempts: currentAttempts,
-        lockedUntil: lockedUntilDate
-          ? Timestamp.fromDate(lockedUntilDate)
-          : null,
-        expiresAt: Timestamp.fromDate(expiresAtDate),
-      },
-      { merge: true }
-    );
-
-    if (willLock) {
+    // The attempt was already counted in step 2; lock once the cap is reached.
+    if (attempts >= PORTAL_PIN_MAX_ATTEMPTS) {
+      await lockoutRef.set(
+        { lockedUntil: Timestamp.fromMillis(now + windowMs), expiresAt: Timestamp.fromMillis(now + windowMs * 2) },
+        { merge: true }
+      );
       await recordEvent({
         category: 'security',
         level: 'warn',
-        message: `Portal PIN lockout after ${currentAttempts} failed attempts for tenant ${tokenData.tenantId}`,
+        message: `Portal PIN lockout after ${attempts} failed attempts for tenant ${tokenData.tenantId}`,
         ownerId: tokenData.ownerId,
         targetId: tokenData.tenantId,
       });
@@ -127,17 +130,15 @@ export async function verifyPortalSession(
       );
     }
 
-    const attemptsLeft = PORTAL_PIN_MAX_ATTEMPTS - currentAttempts;
+    const attemptsLeft = PORTAL_PIN_MAX_ATTEMPTS - attempts;
     throw new AppError(
       401,
       `Incorrect PIN. ${attemptsLeft} attempt(s) remaining.`
     );
   }
 
-  // 5. Successful PIN unlock -> clear lockouts
-  if (lockoutSnap.exists) {
-    await lockoutRef.delete();
-  }
+  // 5. Successful PIN unlock -> clear the attempt counter
+  await lockoutRef.delete().catch(() => {});
 
   return {
     tokenHash,

@@ -14,6 +14,22 @@ export class OwnersService {
     return doc.data() as Owner;
   }
 
+  /**
+   * The owner profile as sent to the BROWSER: server-only fields removed — the
+   * encrypted Gmail refresh token and the single-active-session bookkeeping.
+   * (Gmail connection state is served by /api/owners/gmail/status.)
+   */
+  async getClientProfile(ownerId: string): Promise<Owner | null> {
+    const profile = await this.getProfile(ownerId);
+    if (!profile) return null;
+    const rest = { ...(profile as Owner & Record<string, unknown>) };
+    delete rest.gmail;
+    delete rest.currentSessionId;
+    delete rest.currentSessionDevice;
+    delete rest.currentSessionAt;
+    return rest as Owner;
+  }
+
   async upsertProfile(
     ownerId: string,
     data: {

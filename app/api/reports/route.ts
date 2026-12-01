@@ -13,6 +13,7 @@ export const GET = withErrorHandler(
       const summary = await reportsService.summary(ownerId, period);
       return NextResponse.json({ period, summary });
     },
-    { roles: ['owner', 'staff'] }
+    // Owner-only, like the /reports page (navAccess) — PG-wide financials.
+    { roles: ['owner'] }
   )
 );

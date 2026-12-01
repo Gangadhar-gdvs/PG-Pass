@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input, SearchInput } from '@/components/ui/input';
 import { CardListSkeleton } from '@/components/ui/skeletons';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ui/load-error';
 import { Search, MapPin, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { PgDetailDrawer } from '@/components/resident/PgDetailDrawer';
@@ -33,6 +34,8 @@ export default function DiscoverPage() {
   const [city, setCity] = useState('');
   const [listings, setListings] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed search must not look like "no PGs exist" (AGENTS §9).
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   // Client-side narrowing of the returned results by PG type (no extra fetch).
@@ -46,8 +49,9 @@ export default function DiscoverPage() {
       if (city.trim()) qs.set('city', city.trim());
       const data = await apiGet<{ listings?: typeof listings }>(`/api/discover?${qs.toString()}`);
       setListings(data.listings || []);
-    } catch {
-      /* non-fatal — leave the current results in place */
+      setLoadError(null);
+    } catch (e: unknown) {
+      setLoadError(errorMessage(e, 'We couldn’t load PGs right now. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -70,7 +74,7 @@ export default function DiscoverPage() {
     setJoiningId(propertyId);
     try {
       await apiPost(`/api/discover/${propertyId}/join`, {});
-      toast.success('Join request sent — the PG owner will review it.');
+      toast.success('Request sent! Track it — and chat once the owner accepts — in “Requests”.');
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'Could not send request'));
     } finally {
@@ -139,12 +143,14 @@ export default function DiscoverPage() {
 
       {loading ? (
         <CardListSkeleton rows={3} height="h-[112px]" />
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={search} title="Couldn’t search PGs" />
       ) : visible.length === 0 ? (
         <div className="app-card p-2">
           <EmptyState
             illustration="clipboard"
             title="No PGs found"
-            description="Try a different city or term. Only PGs that opted into public listing appear here."
+            description="Try a different city or PG name. Only PGs whose owners turned on public listing appear here."
           />
         </div>
       ) : (

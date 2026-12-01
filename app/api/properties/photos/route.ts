@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { adminDb } from '@/lib/server/firebase-admin';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
@@ -10,7 +11,13 @@ import { STAFF_PERMISSIONS, PG_FEATURES } from '@/lib/constants/permissions';
 export const GET = withErrorHandler(
   withAuth(
     async (req: NextRequest, ctx: { auth: AuthContext }) => {
-      const propertyId = req.nextUrl.searchParams.get('propertyId') || ctx.auth.ownerId || ctx.auth.uid;
+      const ownerId = ctx.auth.ownerId || ctx.auth.uid;
+      const propertyId = req.nextUrl.searchParams.get('propertyId') || ownerId;
+      // Only this owner's own properties (an unlisted PG's gallery isn't public).
+      if (propertyId !== ownerId) {
+        const prop = await adminDb.collection('properties').doc(propertyId).get();
+        if (!prop.exists || prop.data()?.ownerId !== ownerId) throw new AppError(404, 'Property not found');
+      }
       const photos = await photosService.listPropertyPhotos(propertyId);
       return NextResponse.json({ photos });
     },

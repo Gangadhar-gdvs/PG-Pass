@@ -42,7 +42,7 @@ export const POST = withErrorHandler(
       },
       { tier: 'standard', key: 'uid' }
     ),
-    { roles: ['admin'], adminPermission: ADMIN_PERMISSIONS.PLATFORM_VIEW }
+    { roles: ['admin'], adminPermission: ADMIN_PERMISSIONS.PG_MANAGE }
   )
 );
 
@@ -77,6 +77,6 @@ export const PATCH = withErrorHandler(
       },
       { tier: 'standard', key: 'uid' }
     ),
-    { roles: ['admin'], adminPermission: ADMIN_PERMISSIONS.PLATFORM_VIEW }
+    { roles: ['admin'], adminPermission: ADMIN_PERMISSIONS.PG_MANAGE }
   )
 );

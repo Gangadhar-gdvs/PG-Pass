@@ -21,19 +21,31 @@ service cloud.firestore {
     // revocation effective immediately instead of at the next ID-token refresh.
     // Mirrors withAuth (accountStatus absent => 'active').
     function staffProfile() { return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data; }
+    // The PG itself must be active too: when an admin suspends the owner, their
+    // wardens' live listeners stop at once (not only the API). A missing owner
+    // doc / accountStatus counts as active, mirroring withAuth.
+    function ownerPath(ownerId) { return /databases/$(database)/documents/owners/$(ownerId); }
+    function pgActive(ownerId) {
+      return !exists(ownerPath(ownerId)) || get(ownerPath(ownerId)).data.get('accountStatus', 'active') == 'active';
+    }
     function isActiveStaffFor(ownerId) {
       return isStaffFor(ownerId)
         && staffProfile().ownerId == ownerId
-        && staffProfile().get('accountStatus', 'active') == 'active';
+        && staffProfile().get('accountStatus', 'active') == 'active'
+        && pgActive(ownerId);
     }
     // ...and holds at least one of `perms` (STAFF_PERMISSIONS values from
     // lib/constants/permissions.ts; tests/rules/coverage.test.ts checks the names).
     function isStaffWith(ownerId, perms) {
       return isActiveStaffFor(ownerId) && staffProfile().get('permissions', []).hasAny(perms);
     }
-    // Owner / admin first (claims only, no document read), staff last.
-    function canReadOwnerScope(ownerId) { return isOwnerUid(ownerId) || isAdmin() || isActiveStaffFor(ownerId); }
-    function canReadOwnerScopeWith(ownerId, perms) { return isOwnerUid(ownerId) || isAdmin() || isStaffWith(ownerId, perms); }
+    // Owner first (claims only, no document read), staff last. NOT admins: an
+    // admin claim alone (even a staff admin with only support access) must not
+    // stream every PG's residents, pass tokens and ID-proof metadata straight
+    // from Firestore — the admin console reads owner data through permission-
+    // checked API DTOs (withAuth adminPermission) instead.
+    function canReadOwnerScope(ownerId) { return isOwnerUid(ownerId) || isActiveStaffFor(ownerId); }
+    function canReadOwnerScopeWith(ownerId, perms) { return isOwnerUid(ownerId) || isStaffWith(ownerId, perms); }
 
     // Staff permission sets per data class.
     function tenancyPerms() { return ['manage_tenants', 'collect_rent']; } // residents, rent, deposits

@@ -4,6 +4,7 @@ import { AppError } from '../api/withErrorHandler';
 import { Resident, Tenant } from '@/types';
 import { Timestamp } from 'firebase-admin/firestore';
 import { normalizePhone } from '@/lib/utils';
+import { verifyPortalSession } from '../security/portalAuth';
 
 // Canonical 10-digit phone key (shared helper — see lib/utils normalizePhone).
 const cleanPhone = normalizePhone;
@@ -12,20 +13,45 @@ export class ResidentsService {
   /**
    * Promote an authenticated Firebase user into a resident account: sets the
    * `role: 'resident'` custom claim and stores the residents/{uid} profile.
-   * The resident's phone is the key that links them to tenant records that PG
-   * owners created for that number.
+   * The phone typed here is CONTACT INFO ONLY — it never links or unlocks a
+   * stay. Stays are linked one at a time: by the resident's own join request
+   * (owner confirms a room) or by proving that stay's pass (`linkWithPass`).
    */
   async register(uid: string, input: { name: string; phone: string; email?: string }): Promise<Resident> {
     const phone = cleanPhone(input.phone);
     if (phone.length !== 10) throw new AppError(400, 'A valid 10-digit phone number is required');
     if (!input.name || input.name.trim().length < 2) throw new AppError(400, 'Name is required');
 
-    // Don't let an existing owner/staff/admin convert into a resident.
-    const user = await adminAuth.getUser(uid).catch(() => null);
+    // Don't let an existing owner/staff/admin convert into a resident. Owners
+    // normally carry NO role claim, so claims alone can't tell — check the
+    // records too. An owner doc that is only a login stub (no PG set up) is not
+    // an owner yet (someone who first tapped the owner login by mistake).
+    const [user, ownerDoc, staffDoc, adminDoc] = await Promise.all([
+      adminAuth.getUser(uid).catch(() => null),
+      adminDb.collection('owners').doc(uid).get(),
+      adminDb.collection('staff').doc(uid).get(),
+      adminDb.collection('admin_users').doc(uid).get(),
+    ]);
     const existingRole = (user?.customClaims as { role?: string } | undefined)?.role;
-    if (user?.customClaims?.admin || existingRole === 'owner' || existingRole === 'staff') {
-      throw new AppError(403, 'This account is already registered in another role');
+    const o = ownerDoc.data();
+    const onboardedOwner = ownerDoc.exists && !!(o?.pgName || o?.plan || o?.accountStatus);
+    if (
+      user?.customClaims?.admin ||
+      existingRole === 'owner' ||
+      existingRole === 'staff' ||
+      onboardedOwner ||
+      (staffDoc.exists && !staffDoc.data()?.deletedAt) ||
+      adminDoc.exists
+    ) {
+      throw new AppError(
+        403,
+        'This account is already used for a PG owner or staff login. Please use a different account for the resident app.'
+      );
     }
+
+    const ref = adminDb.collection('residents').doc(uid);
+    const existing = await ref.get();
+    const prev = existing.data() as Resident | undefined;
 
     await adminAuth.setCustomUserClaims(uid, { role: 'resident' });
 
@@ -35,16 +61,53 @@ export class ResidentsService {
       name: input.name.trim(),
       phone,
       email: input.email?.trim().toLowerCase() || undefined,
-      createdAt: now,
+      createdAt: prev?.createdAt ?? now,
       updatedAt: now,
     };
-    await adminDb.collection('residents').doc(uid).set(resident, { merge: true });
+    await ref.set(resident, { merge: true });
     return resident;
   }
 
   async getResident(uid: string): Promise<Resident | null> {
     const doc = await adminDb.collection('residents').doc(uid).get();
     return doc.exists ? ({ ...doc.data(), id: doc.id } as Resident) : null;
+  }
+
+  /**
+   * Link ONE stay to this resident account by proving that stay's pass (link
+   * + 4-digit PIN, with the portal lockout). Linking is PER STAY
+   * (`tenants.residentUid`): a pass proves possession of that stay only — never
+   * of a phone number — so it can't be used to reach the same person's stays
+   * at other PGs (anyone can create a stay under someone else's number).
+   */
+  async linkWithPass(uid: string, token: string, pin: string): Promise<{ tenantId: string }> {
+    const resident = await this.getResident(uid);
+    if (!resident) throw new AppError(404, 'Resident profile not found');
+
+    let session;
+    try {
+      session = await verifyPortalSession(token, pin);
+    } catch (e: unknown) {
+      // A wrong PIN is a 401 from the portal helper — surface it as a 400 so
+      // the app doesn't mistake it for an expired login session.
+      if (e instanceof AppError && e.statusCode === 401) throw new AppError(400, e.message);
+      throw e;
+    }
+
+    const tenantRef = adminDb.collection('tenants').doc(session.tenantId);
+    await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(tenantRef);
+      if (!snap.exists) throw new AppError(404, 'This stay no longer exists.');
+      const linked = snap.data()?.residentUid as string | undefined;
+      if (linked && linked !== uid) {
+        throw new AppError(
+          409,
+          'This stay is already linked to another PGPass account. If that isn’t you, please contact your PG manager.'
+        );
+      }
+      if (!linked) tx.update(tenantRef, { residentUid: uid, residentLinkedAt: Timestamp.now() });
+    });
+    return { tenantId: session.tenantId };
   }
 
   /**
@@ -55,12 +118,9 @@ export class ResidentsService {
     const resident = await this.getResident(uid);
     if (!resident) throw new AppError(404, 'Resident profile not found');
 
-    const snap = await adminDb
-      .collection('tenants')
-      .where('phone', '==', resident.phone)
-      .limit(50)
-      .get();
-
+    // Only stays explicitly linked to THIS account (join request confirmed by
+    // the owner, or the stay's own pass proved) — never matched by phone.
+    const snap = await adminDb.collection('tenants').where('residentUid', '==', uid).limit(50).get();
     return snap.docs
       .map((d) => ({ ...d.data(), id: d.id } as Tenant))
       .sort((a, b) => (a.deletedAt ? 1 : 0) - (b.deletedAt ? 1 : 0));
@@ -128,7 +188,7 @@ export class ResidentsService {
     const doc = await adminDb.collection('tenants').doc(tenantId).get();
     if (!doc.exists) throw new AppError(404, 'Tenancy not found');
     const tenant = { ...doc.data(), id: doc.id } as Tenant;
-    if (cleanPhone(tenant.phone) !== resident.phone) {
+    if (tenant.residentUid !== uid) {
       throw new AppError(403, 'Not your tenancy');
     }
     return tenant;
@@ -188,28 +248,21 @@ export class ResidentsService {
     };
   }
 
-  /** Resident email for a given phone (if they have a linked account), else null. */
-  async emailForPhone(phone: string): Promise<string | null> {
-    const clean = cleanPhone(phone);
-    if (clean.length !== 10) return null;
-    const snap = await adminDb.collection('residents').where('phone', '==', clean).limit(1).get();
-    if (snap.empty) return null;
-    const email = (snap.docs[0].data().email as string | undefined)?.trim().toLowerCase();
-    return email || null;
+  /**
+   * The resident account a STAY notifies: only the account explicitly linked
+   * to it (`residentUid`). Never resolved by phone — a phone number proves
+   * nothing about who owns an account.
+   */
+  async uidForTenant(tenant: { residentUid?: string | null }): Promise<string | null> {
+    return tenant.residentUid || null;
   }
 
-  /**
-   * Resolve the Firebase Auth uid of the resident registered with this phone, or
-   * null if no resident has signed up with it yet (owners can create tenant
-   * records for people who haven't registered as residents). The `residents` doc
-   * id IS the auth uid. Used to target push notifications at a tenant's device.
-   */
-  async uidForPhone(phone: string): Promise<string | null> {
-    const clean = cleanPhone(phone);
-    if (clean.length !== 10) return null;
-    const snap = await adminDb.collection('residents').where('phone', '==', clean).limit(1).get();
-    if (snap.empty) return null;
-    return snap.docs[0].id;
+  /** Email of the resident account linked to a stay (see `uidForTenant`). */
+  async emailForTenant(tenant: { residentUid?: string | null }): Promise<string | null> {
+    if (!tenant.residentUid) return null;
+    const snap = await adminDb.collection('residents').doc(tenant.residentUid).get();
+    const email = (snap.data()?.email as string | undefined)?.trim().toLowerCase();
+    return email || null;
   }
 }
 

@@ -20,7 +20,8 @@ export type StatusDomain =
   | 'maintenance'
   | 'guest'
   | 'account'
-  | 'subscription';
+  | 'subscription'
+  | 'join';
 
 const FALLBACK: StatusMeta = { variant: 'neutral', label: '—' };
 
@@ -33,6 +34,17 @@ const MAPS: Record<StatusDomain, Record<string, StatusMeta>> = {
     overdue: { variant: 'danger', label: 'Overdue' },
     partial: { variant: 'pending', label: 'Partially Paid' },
     none: { variant: 'neutral', label: 'No Bill' },
+    cancelled: { variant: 'neutral', label: 'Cancelled' },
+  },
+  // join_requests.status (resident → PG). Owner-facing labels; the resident
+  // page overrides them with its own wording.
+  join: {
+    pending: { variant: 'pending', label: 'New request' },
+    accepted: { variant: 'verify', label: 'Talking' },
+    approved: { variant: 'verify', label: 'Talking' },
+    completed: { variant: 'paid', label: 'Room confirmed' },
+    declined: { variant: 'danger', label: 'Declined' },
+    cancelled: { variant: 'neutral', label: 'Withdrawn' },
   },
   // beds.status
   bed: {

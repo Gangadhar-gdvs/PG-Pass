@@ -11,8 +11,10 @@ export interface AsyncState<T> {
   loading: boolean;
   /** User-facing error message, or null. Distinct from `data === null`. */
   error: string | null;
-  /** 'permission-denied' when the loader threw a PermissionDeniedError. */
+  /** True when the loader threw a PermissionDeniedError (HTTP 403). */
   denied: boolean;
+  /** Server code for the denial (e.g. 'FEATURE_DISABLED'), when known. */
+  deniedCode: string | null;
   /** Re-run the loader (e.g. a Retry button or after a mutation). */
   reload: () => void;
 }
@@ -46,6 +48,7 @@ export function useAsyncData<T>(
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
+  const [deniedCode, setDeniedCode] = useState<string | null>(null);
 
   // Keep the latest loader without making it a dependency (callers pass inline
   // arrows that change identity every render). Updated in an effect, not during
@@ -68,6 +71,7 @@ export function useAsyncData<T>(
     setLoading(true);
     setError(null);
     setDenied(false);
+    setDeniedCode(null);
     loaderRef.current()
       .then((result) => {
         if (myRun !== runIdRef.current) return; // superseded
@@ -78,6 +82,7 @@ export function useAsyncData<T>(
         if (myRun !== runIdRef.current) return;
         if (e instanceof PermissionDeniedError) {
           setDenied(true);
+          setDeniedCode(e.code ?? null);
           setError(null);
         } else {
           setError(errorMessage(e, "Couldn't load. Please try again."));
@@ -104,7 +109,7 @@ export function useAsyncData<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, ...deps]);
 
-  return { data, loading, error, denied, reload };
+  return { data, loading, error, denied, deniedCode, reload };
 }
 
 /**

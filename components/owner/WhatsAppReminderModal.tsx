@@ -16,6 +16,7 @@ import { SectionHeader } from '@/components/ui/dashboard-kit';
 import { Illustration } from '@/components/brand/Illustration';
 import toast from 'react-hot-toast';
 import { copyText } from '@/lib/client/clipboard';
+import { balanceDuePaise, isOwed } from '@/lib/client/rentStatus';
 
 interface WhatsAppReminderModalProps {
   isOpen: boolean;
@@ -61,10 +62,15 @@ export function WhatsAppReminderModal({
   const pendingItems = beds.filter((b) => {
     if (b.status === 'vacant' || b.status === 'guest') return false;
     const rec = recordFor(b);
-    return rec?.status !== 'paid';
+    // No bill yet → remind with the bed rent; a paid or cancelled bill → nothing owed.
+    return !rec || isOwed(rec);
   });
 
+  // What the resident actually owes for this month: the bill's balance (part
+  // payments and utility shares included). Bed rent only when no bill exists yet.
   const getRentAmount = (bed: Bed): number => {
+    const rec = recordFor(bed);
+    if (rec) return Math.round(balanceDuePaise(rec) / 100);
     if (bed.rentAmountPaise) return Math.round(bed.rentAmountPaise / 100);
     return bed.monthlyRent || 0;
   };

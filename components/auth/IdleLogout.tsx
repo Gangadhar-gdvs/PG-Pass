@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { getPanelAuth } from '@/lib/firebase';
+import { getPanelAuth, clearPanelFirestoreCache } from '@/lib/firebase';
 import { clearLocalData } from '@/lib/client/localData';
 import { clearTabSlot, getTabSlot } from '@/lib/client/tabSession';
 import {
@@ -20,8 +20,37 @@ import { Icon3D } from '@/components/brand/Icon3D';
  * user doesn't lose work. On logout: ONLY this panel + slot's server session,
  * Firebase Auth, and local cache are cleared.
  *
- * Activity = pointer/keyboard/scroll/touch/visibility. The timer resets on any.
+ * Activity = pointer/keyboard/scroll/touch. The last-activity time is SHARED
+ * across tabs of the same panel + slot (localStorage), so:
+ *  - an idle background tab never logs out the tab the user is working in — its
+ *    timer re-checks the shared timestamp and re-arms for the remainder;
+ *  - after the phone sleeps (mobile freezes timers), becoming visible again does
+ *    NOT grant a fresh timeout: if the shared idle time already exceeded the
+ *    limit the user is logged out at once, otherwise only the remainder counts.
  */
+const ACTIVITY_WRITE_THROTTLE_MS = 5_000;
+
+function activityKey(panel: string, slot: PanelSlot): string {
+  return `pgpass_last_activity_${panel}_${slot}`;
+}
+
+function readSharedActivity(key: string): number | null {
+  try {
+    const raw = localStorage.getItem(key);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null; // storage blocked — fall back to this tab's own clock
+  }
+}
+
+function writeSharedActivity(key: string, at: number): void {
+  try {
+    localStorage.setItem(key, String(at));
+  } catch {
+    /* storage blocked — this tab still tracks activity in memory */
+  }
+}
 export function IdleLogout({
   role,
   redirectTo,
@@ -44,6 +73,11 @@ export function IdleLogout({
   const loggingOut = useRef(false);
 
   const panel = panelForRole(role);
+  const storageKey = activityKey(panel, slot ?? getTabSlot(panel) ?? 0);
+  // This tab's own last activity (fallback when storage is unavailable) and the
+  // last time we wrote the shared value (scroll/pointer fire constantly).
+  const localActivityAt = useRef(0);
+  const lastWriteAt = useRef(0);
 
   const doLogout = useCallback(async () => {
     if (loggingOut.current) return;
@@ -60,6 +94,8 @@ export function IdleLogout({
       await signOut(getPanelAuth(panel, activeSlot)).catch(() => {});
     } finally {
       clearLocalData(panel, { slot: activeSlot, ownerId });
+      // Also drop this account's on-disk Firestore cache (best-effort, time-boxed).
+      await clearPanelFirestoreCache(panel, activeSlot);
       clearTabSlot(panel);
       if (typeof window !== 'undefined') {
         window.location.href = new URL(`${redirectTo}?idle=1`, window.location.origin).href;
@@ -85,36 +121,87 @@ export function IdleLogout({
     warningRef.current = warning;
   }, [warning]);
 
-  const armTimers = useCallback(() => {
-    clearTimers();
-    setWarning(false);
-    // Warning fires first…
-    warnTimer.current = setTimeout(() => {
-      setWarning(true);
-      setSecondsLeft(IDLE_WARNING_SECONDS);
-      countdown.current = setInterval(() => {
-        setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
-      }, 1000);
-    }, Math.max(0, timeoutMs - warnMs));
-    // …then the actual logout.
-    logoutTimer.current = setTimeout(doLogout, timeoutMs);
-  }, [timeoutMs, warnMs, doLogout]);
+  // Latest armTimers, so timers can re-arm themselves and the mount-once effect
+  // never needs it as a dependency. Assigned after commit (see effect below).
+  const armRef = useRef<(remainingMs?: number) => void>(() => {});
 
-  // Keep the latest armTimers in a ref so the mount-once effect never needs it
-  // as a dependency.
-  const armRef = useRef(armTimers);
+  /** Most recent activity in ANY tab of this panel + slot. */
+  const lastActivity = useCallback((): number => {
+    const shared = readSharedActivity(storageKey);
+    return Math.max(shared ?? 0, localActivityAt.current);
+  }, [storageKey]);
+
+  const markActivity = useCallback(() => {
+    const now = Date.now();
+    localActivityAt.current = now;
+    if (now - lastWriteAt.current >= ACTIVITY_WRITE_THROTTLE_MS) {
+      lastWriteAt.current = now;
+      writeSharedActivity(storageKey, now);
+    }
+  }, [storageKey]);
+
+  // Schedule warning + logout for `remainingMs` from now. Both timers re-check
+  // the shared timestamp when they fire: if another tab saw activity meanwhile,
+  // they quietly re-arm for what's left instead of warning / logging out.
+  const armTimers = useCallback(
+    (remainingMs: number = timeoutMs) => {
+      clearTimers();
+      setWarning(false);
+      const remainingFromShared = () => timeoutMs - (Date.now() - lastActivity());
+      // Warning fires first…
+      warnTimer.current = setTimeout(() => {
+        const left = remainingFromShared();
+        if (left > warnMs + 1000) {
+          armRef.current(left);
+          return;
+        }
+        setWarning(true);
+        setSecondsLeft(Math.max(0, Math.round(Math.min(left, warnMs) / 1000)));
+        countdown.current = setInterval(() => {
+          setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+        }, 1000);
+      }, Math.max(0, remainingMs - warnMs));
+      // …then the actual logout.
+      logoutTimer.current = setTimeout(() => {
+        const left = remainingFromShared();
+        if (left > 1000) {
+          armRef.current(left);
+          return;
+        }
+        void doLogout();
+      }, Math.max(0, remainingMs));
+    },
+    [timeoutMs, warnMs, doLogout, lastActivity]
+  );
+
+  const doLogoutRef = useRef(doLogout);
+  useEffect(() => {
+    doLogoutRef.current = doLogout;
+  }, [doLogout]);
   // Keep the ref current AFTER commit (not during render) per the refs-purity
   // rule; the mount-once effect below calls armRef.current() asynchronously.
   useEffect(() => {
     armRef.current = armTimers;
   }, [armTimers]);
 
+  const markRef = useRef(markActivity);
+  const lastActivityRef = useRef(lastActivity);
+  const timeoutRef = useRef(timeoutMs);
   useEffect(() => {
+    markRef.current = markActivity;
+    lastActivityRef.current = lastActivity;
+    timeoutRef.current = timeoutMs;
+  }, [markActivity, lastActivity, timeoutMs]);
+
+  useEffect(() => {
+    // Opening the app counts as activity.
+    markRef.current();
     armRef.current();
     // Ignore activity while the warning is shown — the user must explicitly
     // click "Stay signed in"; an accidental touch must not extend the session.
     const onActivity = () => {
       if (warningRef.current) return;
+      markRef.current();
       armRef.current();
     };
     const events: (keyof WindowEventMap)[] = [
@@ -125,8 +212,17 @@ export function IdleLogout({
       'pointerdown',
     ];
     events.forEach((e) => window.addEventListener(e, onActivity, { passive: true }));
+    // Returning to the tab / waking the phone is NOT activity: judge by the
+    // shared idle time so a sleeping phone can't reset the clock.
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && !warningRef.current) armRef.current();
+      if (document.visibilityState !== 'visible') return;
+      const limit = timeoutRef.current;
+      const idleFor = Date.now() - lastActivityRef.current();
+      if (idleFor >= limit) {
+        void doLogoutRef.current();
+        return;
+      }
+      if (!warningRef.current) armRef.current(limit - idleFor);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -140,6 +236,7 @@ export function IdleLogout({
 
   const stay = () => {
     setWarning(false);
+    markActivity();
     armTimers();
   };
 

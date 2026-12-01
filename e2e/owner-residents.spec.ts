@@ -3,11 +3,11 @@ import { OWNER_STATE } from './fixtures';
 
 test.use({ storageState: OWNER_STATE });
 
-/** Golden path 2 — Add Resident to a vacant bed → resident shows on /tenants. */
+/** Golden path 2 — Add Resident to a vacant bed (Rooms & Beds) → resident shows on /tenants. */
 test('owner assigns a resident to a vacant bed and sees them in the directory', async ({ page }) => {
   const resident = { name: 'Anil Kumar', phone: '9000044444' };
 
-  await page.goto('/dashboard');
+  await page.goto('/beds');
   const inventory = page.getByRole('region', { name: 'Bed inventory' });
   await inventory
     .getByRole('button', { name: /^Bed 102-A, vacant/ })
@@ -26,6 +26,9 @@ test('owner assigns a resident to a vacant bed and sees them in the directory', 
   // The live bed grid flips the tile to occupied (Firestore onSnapshot).
   await page.keyboard.press('Escape');
   await expect(inventory.getByRole('button', { name: new RegExp(`^Bed 102-A, ${resident.name}`) })).toBeVisible();
+
+  // Home counts the new resident.
+  await page.goto('/dashboard');
   await expect(page.getByRole('link', { name: '3 Residents' })).toBeVisible();
 
   await page.goto('/tenants');

@@ -9,6 +9,7 @@ import {
   resolveRequestedSlot,
   pickSessionCookie,
 } from '@/lib/server/auth/panelCookies';
+import { assertExpectedUid } from '@/lib/server/api/withAuth';
 
 export const GET = withErrorHandler(
   async (
@@ -41,7 +42,11 @@ export const GET = withErrorHandler(
         requestedSlot !== null ? parseAuthPanel(headerPanel) ?? panelOrder[0] : null,
     })?.sessionCookie;
 
-    if (sessionCookie) {
+    // An explicit pass token + PIN (resident pass portal) wins over any panel
+    // session cookie that happens to exist in this browser.
+    const portalQuery = new URL(req.url).searchParams;
+    const viaPortal = !!(portalQuery.get('token') && portalQuery.get('pin'));
+    if (sessionCookie && !viaPortal) {
       let decoded;
       try {
         decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
@@ -50,6 +55,7 @@ export const GET = withErrorHandler(
       }
 
       if (decoded.suspended) throw new AppError(403, 'Account suspended');
+      assertExpectedUid(req, decoded.uid);
       callerUid = decoded.uid;
       callerRole = decoded.role || (decoded.admin ? 'admin' : 'owner');
       callerOwnerId = decoded.admin ? undefined : (callerRole === 'owner' ? decoded.uid : decoded.ownerId);

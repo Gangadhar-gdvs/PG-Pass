@@ -8,7 +8,8 @@ import {
   StaffPermission,
 } from '@/lib/constants/permissions';
 import { invalidateStaffPermissions } from '../auth/entitlements';
-import { Timestamp } from 'firebase-admin/firestore';
+import { clearActiveSession } from '../auth/sessionRegistry';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { Timestampish } from '@/types';
 import { errorMessage } from '@/lib/utils';
 
@@ -51,7 +52,14 @@ export class StaffService {
     return snap.docs
       // Emit both `id` and `uid` (same value) — the owner staff page keys
       // suspend/revoke actions off `uid`, which the stored doc doesn't carry.
-      .map((d) => ({ id: d.id, uid: d.id, ...d.data() } as StaffMember))
+      .map((d) => {
+        // Session-registry fields are server-internal (single-active-session
+        // bookkeeping) — never send them to the browser.
+        const { currentSessionId: _sid, currentSessionDevice: _dev, currentSessionAt: _at, ...rest } =
+          d.data() as Record<string, unknown>;
+        void _sid; void _dev; void _at;
+        return { id: d.id, uid: d.id, ...rest } as unknown as StaffMember;
+      })
       .filter((s) => includeRevoked || !s.deletedAt);
   }
 
@@ -86,8 +94,12 @@ export class StaffService {
     const email = input.email.trim().toLowerCase();
     const phone = input.phone.replace(/\D/g, '');
 
-    // 1. Find or create Firebase user
+    // 1. Find or create the Firebase user. An EXISTING account may only be
+    // (re-)invited when it is already this owner's staff member — never convert
+    // another owner, resident, admin or another PG's warden (that would replace
+    // their claims and hand this owner a password-reset link for their account).
     let userRecord;
+    let createdNow = false;
     try {
       userRecord = await adminAuth.getUserByEmail(email);
     } catch (err: unknown) {
@@ -96,6 +108,7 @@ export class StaffService {
           email,
           displayName: input.name.trim(),
         });
+        createdNow = true;
       } else {
         throw new AppError(
           500,
@@ -105,6 +118,24 @@ export class StaffService {
     }
 
     const staffUid = userRecord.uid;
+
+    if (!createdNow) {
+      const claims = (userRecord.customClaims || {}) as { role?: string; ownerId?: string; admin?: boolean };
+      const existingStaff = await adminDb.collection('staff').doc(staffUid).get();
+      // Own staff = this owner's staff doc AND claims still pointing here, or the
+      // role-less `{suspended:true}` claims that `revokeStaff` leaves behind.
+      const isOwnStaff =
+        !claims.admin &&
+        existingStaff.exists &&
+        existingStaff.data()?.ownerId === ownerId &&
+        (claims.role === 'staff' ? claims.ownerId === ownerId : claims.role === undefined);
+      if (!isOwnStaff) {
+        throw new AppError(
+          409,
+          'This email already has a PGPass account. Please use a different email address for the staff login.'
+        );
+      }
+    }
 
     // 2. Set scoped custom claims
     await adminAuth.setCustomUserClaims(staffUid, {
@@ -130,7 +161,13 @@ export class StaffService {
       updatedAt: now,
     };
 
-    await staffRef.set(staffDoc);
+    // MERGE, not replace: a re-invited warden keeps their rating history, and
+    // the logout tombstone written at revoke time stays — so cookies from the
+    // old (e.g. lost) phone stay dead. Revocation markers are cleared explicitly.
+    await staffRef.set(
+      { ...staffDoc, deletedAt: null, revokedBy: FieldValue.delete() } as unknown as StaffMember,
+      { merge: true }
+    );
 
     // Write audit log
     await adminDb.collection('audit_logs').add({
@@ -147,11 +184,15 @@ export class StaffService {
     // (zero-cost delivery — no email/SMS provider required). The warden sets a
     // password via this link, then signs in with email + password. Best-effort:
     // if link generation fails, the invite still succeeds.
+    // Only for an account created by THIS invite — never mint a reset link for a
+    // pre-existing account (a re-invited warden keeps their own password).
     let setupLink: string | undefined;
-    try {
-      setupLink = await adminAuth.generatePasswordResetLink(email);
-    } catch {
-      setupLink = undefined;
+    if (createdNow) {
+      try {
+        setupLink = await adminAuth.generatePasswordResetLink(email);
+      } catch {
+        setupLink = undefined;
+      }
     }
 
     return { ...staffDoc, setupLink };
@@ -177,6 +218,27 @@ export class StaffService {
 
     const isSuspended = status === ACCOUNT_STATUS.SUSPENDED;
 
+    // Re-activating takes a staff seat again — enforce the plan limit here too,
+    // otherwise "suspend S1 → invite S2 → reactivate S1" exceeds `maxStaff`.
+    if (!isSuspended && data.accountStatus !== ACCOUNT_STATUS.ACTIVE) {
+      const [ownerDoc, activeSnap] = await Promise.all([
+        adminDb.collection('owners').doc(data.ownerId).get(),
+        adminDb
+          .collection('staff')
+          .where('ownerId', '==', data.ownerId)
+          .where('accountStatus', '==', ACCOUNT_STATUS.ACTIVE)
+          .count()
+          .get(),
+      ]);
+      const maxStaff = ownerDoc.data()?.maxStaff ?? 0;
+      if (activeSnap.data().count >= maxStaff) {
+        throw new AppError(
+          403,
+          `Staff account limit reached (${maxStaff} warden(s)). Suspend another warden or upgrade your plan in Billing.`
+        );
+      }
+    }
+
     // Update custom claim & revoke tokens if suspended. Use the staff member's
     // OWN ownerId (not the caller's) so an admin action keeps the claim correct.
     await adminAuth.setCustomUserClaims(staffUid, {
@@ -187,6 +249,8 @@ export class StaffService {
 
     if (isSuspended) {
       await adminAuth.revokeRefreshTokens(staffUid);
+      // End every live session now; reactivation must not revive an old cookie.
+      await clearActiveSession('staff', staffUid);
     }
 
     const now = Timestamp.now();
@@ -275,6 +339,7 @@ export class StaffService {
     // Wipe custom claims and revoke tokens so the account can no longer sign in.
     await adminAuth.setCustomUserClaims(staffUid, { suspended: true });
     await adminAuth.revokeRefreshTokens(staffUid);
+    await clearActiveSession('staff', staffUid);
     invalidateStaffPermissions(staffUid);
 
     const now = Timestamp.now();

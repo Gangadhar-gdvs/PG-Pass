@@ -3,6 +3,7 @@ import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { buildConsentUrl, gmailConfigured } from '@/lib/server/services/gmail.service';
 import crypto from 'crypto';
+import { signValue } from '@/lib/server/security/secrets';
 
 // Starts the OAuth flow: owner is redirected to Google's consent screen. A random
 // `state` is set as a short-lived httpOnly cookie and echoed back by Google, so
@@ -14,11 +15,13 @@ export const GET = withErrorHandler(
         throw new AppError(400, 'Gmail sending is not enabled on this server.');
       }
       const nonce = crypto.randomBytes(16).toString('hex');
-      const state = `${ctx.auth.uid}:${nonce}`;
+      // Signed so the callback can trust the uid inside it (an unsigned
+      // `uid:nonce` cookie could be forged to bind a Gmail to another owner).
+      const state = signValue(`${ctx.auth.uid}:${nonce}`, 'gmail-oauth-state');
       const url = buildConsentUrl(state);
 
       const res = NextResponse.redirect(url);
-      res.cookies.set('pgp_gmail_oauth', `${ctx.auth.uid}:${nonce}`, {
+      res.cookies.set('pgp_gmail_oauth', state, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',

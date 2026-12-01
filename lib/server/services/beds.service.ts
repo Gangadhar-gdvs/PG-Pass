@@ -142,7 +142,7 @@ export class BedsService {
       roomAmenities?: string[];
     }>,
     propertyId?: string
-  ): Promise<{ count: number }> {
+  ): Promise<{ count: number; kept: number }> {
     const effPropertyId = propertyId || ownerId; // primary property == ownerId
     // If a non-primary property is targeted, verify it belongs to this owner —
     // never trust a client-supplied propertyId for ID generation/scoping.
@@ -152,9 +152,18 @@ export class BedsService {
         throw new AppError(403, 'Invalid property for this account');
       }
     }
-    const [ownerDoc, bedsSnap] = await Promise.all([
+    const idFor = (d: { roomNumber: string; bedLabel: string }) =>
+      `${effPropertyId}_${d.roomNumber}_${d.bedLabel}`.replace(/[\s/]/g, '-');
+    // De-duplicate within the request (last definition of an id wins).
+    const byId = new Map<string, (typeof bedsList)[number]>();
+    for (const data of bedsList) byId.set(idFor(data), data);
+    const ids = Array.from(byId.keys());
+    if (ids.length === 0) return { count: 0, kept: 0 };
+
+    const [ownerDoc, bedsSnap, targetSnaps] = await Promise.all([
       adminDb.collection('owners').doc(ownerId).get(),
       adminDb.collection('beds').where('ownerId', '==', ownerId).select('deletedAt').get(),
+      adminDb.getAll(...ids.map((id) => adminDb.collection('beds').doc(id))),
     ]);
     if (!ownerDoc.exists) {
       throw new AppError(404, 'Owner profile not found. Please complete setup.');
@@ -164,28 +173,48 @@ export class BedsService {
     // Count only ACTIVE beds — soft-deleted ones don't consume quota.
     const currentCount = bedsSnap.docs.filter((d) => !d.data()?.deletedAt).length;
 
+    // NEVER overwrite a live bed: re-running "Add Room / Bed" regenerates the
+    // same room numbers (101, 102 …), and the old merge-upsert reset occupied
+    // beds to vacant (detaching their resident). Live beds are kept untouched;
+    // only genuinely new ids are created and soft-deleted ones revived.
+    const toCreate: string[] = [];
+    const toRevive: Array<{ id: string; updateTime: Timestamp }> = [];
+    let kept = 0;
+    for (const snap of targetSnaps) {
+      if (!snap.exists) toCreate.push(snap.id);
+      // Revive only a removed bed that is genuinely EMPTY — never one that
+      // (wrongly) still holds a resident or guest.
+      else if (
+        snap.data()?.ownerId === ownerId &&
+        snap.data()?.deletedAt &&
+        snap.data()?.status === BED_STATUS.VACANT &&
+        !snap.data()?.tenantId
+      ) {
+        toRevive.push({ id: snap.id, updateTime: snap.updateTime! });
+      } else kept++;
+    }
+    const adding = toCreate.length + toRevive.length;
+
     // Hard-cap at the plan limit with NO first-setup grace: the free-tier bed
     // limit is always authoritative, even on the very first batch. (Previously a
     // large first batch bypassed the limit and permanently inflated maxBeds,
     // which is the reported "free 20-bed limit isn't enforced" bug.) A PG that
     // genuinely needs more than its plan allows must upgrade in Billing.
-    if (currentCount + bedsList.length > maxBeds) {
+    if (currentCount + adding > maxBeds) {
       const remaining = Math.max(0, maxBeds - currentCount);
       throw new AppError(
         403,
-        `Adding ${bedsList.length} beds exceeds your plan limit (${maxBeds} beds). ` +
+        `Adding ${adding} beds exceeds your plan limit (${maxBeds} beds). ` +
           `You currently have ${currentCount} and can add ${remaining} more. Please upgrade your plan in Billing.`
       );
     }
+    if (adding === 0) return { count: 0, kept };
 
     const batch = adminDb.batch();
     const now = Timestamp.now();
-    let addedCount = 0;
-
-    for (const data of bedsList) {
-      const bedId = `${effPropertyId}_${data.roomNumber}_${data.bedLabel}`.replace(/[\s/]/g, '-');
-      const bedRef = adminDb.collection('beds').doc(bedId);
-      const newBed: NewBedDoc = {
+    const docFor = (bedId: string): NewBedDoc => {
+      const data = byId.get(bedId)!;
+      return {
         id: bedId,
         ownerId,
         propertyId: effPropertyId,
@@ -201,16 +230,26 @@ export class BedsService {
         tenantId: null,
         tenantName: null,
         tenantPhone: null,
-        deletedAt: null, // explicit: matches the deletedAt==null query + clears any stale value on merge-revive
+        deletedAt: null, // explicit: matches the deletedAt==null query + clears the soft-delete on revive
         createdAt: now,
         updatedAt: now,
       };
-      batch.set(bedRef, newBed, { merge: true });
-      addedCount++;
+    };
+
+    // `create` fails (whole batch, atomically) if a concurrent request created
+    // the id meanwhile; a revive is preconditioned on the doc being unchanged
+    // since we read it — so a race can never clobber a live bed either.
+    for (const id of toCreate) batch.create(adminDb.collection('beds').doc(id), docFor(id));
+    for (const { id, updateTime } of toRevive) {
+      batch.update(
+        adminDb.collection('beds').doc(id),
+        docFor(id) as unknown as Record<string, unknown>,
+        { lastUpdateTime: updateTime }
+      );
     }
 
     await batch.commit();
-    return { count: addedCount };
+    return { count: adding, kept };
   }
 
   async updateBed(
@@ -218,33 +257,69 @@ export class BedsService {
     ownerId: string,
     data: Partial<Pick<Bed, 'roomNumber' | 'bedLabel' | 'rentAmountPaise' | 'status'>>
   ): Promise<Bed> {
-    const bed = await this.getBed(bedId, ownerId);
+    await this.getBed(bedId, ownerId); // ownership + not-deleted (404/403)
+    const ref = adminDb.collection('beds').doc(bedId);
+    let merged!: Bed;
 
-    if (bed.status === BED_STATUS.OCCUPIED && data.status === BED_STATUS.VACANT) {
-      throw new AppError(400, 'Cannot mark an occupied bed as vacant directly. Move out tenant first.');
-    }
+    // Read-check-write in ONE transaction: a concurrent "add resident" can't
+    // slip in between the status check and this update.
+    await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const bed = { ...(snap.data() as Bed), id: bedId };
+      if (!snap.exists || bed.ownerId !== ownerId || bed.deletedAt) throw new AppError(404, 'Bed not found');
 
-    const updatePayload: Partial<Bed> = {
-      ...data,
-      updatedAt: Timestamp.now(),
-    };
+      // A bed holding a resident or a short-stay guest changes status only through
+      // move-out / guest checkout — otherwise e.g. OCCUPIED → MAINTENANCE → VACANT
+      // would keep the old tenantId and let the bed be allocated twice.
+      // Renaming an occupied bed would desync the resident's room/bed snapshot
+      // (room-scoped notices, receipts) — move them out or rename when empty.
+      const renaming =
+        (data.roomNumber !== undefined && data.roomNumber !== bed.roomNumber) ||
+        (data.bedLabel !== undefined && data.bedLabel !== bed.bedLabel);
+      if (renaming && (bed.tenantId || bed.status === BED_STATUS.OCCUPIED || bed.status === BED_STATUS.GUEST)) {
+        throw new AppError(400, 'Rename a bed only while it is empty.');
+      }
+      if (data.status && data.status !== bed.status) {
+        if (bed.status === BED_STATUS.OCCUPIED || bed.tenantId) {
+          throw new AppError(400, 'This bed has a resident. Move the resident out first, then change the bed status.');
+        }
+        if (bed.status === BED_STATUS.GUEST) {
+          throw new AppError(400, 'A guest is staying in this bed. Check the guest out first.');
+        }
+        if (data.status === BED_STATUS.OCCUPIED || data.status === BED_STATUS.GUEST) {
+          throw new AppError(400, 'Add a resident or check in a guest to occupy this bed.');
+        }
+      }
 
-    await adminDb.collection('beds').doc(bedId).update(updatePayload);
-    // Return the locally-merged result — no extra read round-trip.
-    return { ...bed, ...updatePayload };
+      const updatePayload: Partial<Bed> = {
+        ...data,
+        // Keep the legacy rupee mirror in sync (summary + discovery still read it).
+        ...(data.rentAmountPaise !== undefined ? { monthlyRent: Math.round(data.rentAmountPaise / 100) } : {}),
+        updatedAt: Timestamp.now(),
+      };
+      tx.update(ref, updatePayload);
+      merged = { ...bed, ...updatePayload };
+    });
+    return merged;
   }
 
   async deleteBed(bedId: string, ownerId: string): Promise<void> {
-    const bed = await this.getBed(bedId, ownerId);
-    if (bed.status === BED_STATUS.OCCUPIED || bed.tenantId) {
-      throw new AppError(400, 'Cannot delete an occupied bed. Vacate the resident first.');
-    }
-    // SOFT delete — keep the bed record (occupancy history references it) but
-    // mark it removed so it disappears from active inventory. Reads filter on
-    // `deletedAt == null`.
-    await adminDb.collection('beds').doc(bedId).update({
-      deletedAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
+    await this.getBed(bedId, ownerId); // ownership + not already deleted
+    const ref = adminDb.collection('beds').doc(bedId);
+    // Check + soft-delete in ONE transaction: a resident/guest assigned in
+    // between must not end up on a removed bed.
+    await adminDb.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const bed = snap.data() as Bed | undefined;
+      if (!snap.exists || !bed || bed.ownerId !== ownerId || bed.deletedAt) {
+        throw new AppError(404, 'Bed not found');
+      }
+      if (bed.status === BED_STATUS.OCCUPIED || bed.status === BED_STATUS.GUEST || bed.tenantId) {
+        throw new AppError(400, 'Cannot delete an occupied bed. Vacate the resident or check the guest out first.');
+      }
+      // SOFT delete — keep the bed record (occupancy history references it) but
+      // mark it removed so it disappears from active inventory.
+      tx.update(ref, { deletedAt: Timestamp.now(), updatedAt: Timestamp.now() });
     });
   }
 }
@@ -263,6 +338,6 @@ export async function createBedsBatch(
     roomAmenities?: string[];
   }>,
   propertyId?: string
-): Promise<{ count: number }> {
+): Promise<{ count: number; kept: number }> {
   return bedsService.createBedsBatch(ownerId, bedsList, propertyId);
 }

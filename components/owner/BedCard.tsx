@@ -14,7 +14,10 @@ import {
   Eye,
   ChevronRight,
   Snowflake,
+  Wrench,
 } from 'lucide-react';
+import { balanceDuePaise } from '@/lib/client/rentStatus';
+import { bedPeriodStatus, type BedPeriodStatus } from './beds/bedStatus';
 
 interface BedCardProps {
   bed: Bed;
@@ -27,6 +30,13 @@ interface BedCardProps {
   onVerifyProof: (bed: Bed, record: RentRecord) => void;
   onVacate: (bed: Bed) => void;
   onSelectBed?: (bed: Bed) => void;
+  /** Show "Assign" on vacant beds (owner / Manage residents). Default true. */
+  canAssign?: boolean;
+  /** Show rent shortcuts — verify, remind, mark paid (owner / Collect rent). Default true. */
+  canCollect?: boolean;
+  /** Viewer can't read rent (staff without rent/resident permission): show a
+   *  neutral "Occupied" instead of a misleading "No bill". */
+  rentHidden?: boolean;
 }
 
 /**
@@ -71,6 +81,29 @@ export function TileIconButton({
   );
 }
 
+const TILE_TINT: Record<BedPeriodStatus, Tint> = {
+  vacant: 'slate',
+  maintenance: 'amber',
+  guest: 'sky',
+  paid: 'mint',
+  verify: 'violet',
+  noBill: 'slate',
+  due: 'peach',
+};
+
+/** Accessible name for a bed tile / row: "Bed 101-A, Kiran Rao — open details". */
+export function bedTileLabel(bed: Bed, status: BedPeriodStatus): string {
+  const who =
+    status === 'vacant'
+      ? ', vacant'
+      : status === 'maintenance'
+      ? ', under maintenance'
+      : bed.tenantName
+      ? `, ${bed.tenantName}`
+      : '';
+  return `Bed ${bed.bedLabel}${who} — open details`;
+}
+
 export function BedCard({
   bed,
   rentRecord,
@@ -81,51 +114,48 @@ export function BedCard({
   onMarkPaid,
   onVerifyProof,
   onSelectBed,
+  canAssign = true,
+  canCollect = true,
+  rentHidden = false,
 }: BedCardProps) {
-  const isVacant = bed.status === 'vacant';
-  const isGuest = bed.status === 'guest';
-  // Payment status is per-SELECTED-MONTH and must come ONLY from that month's
-  // rent record — never from the bed's denormalized current status, which would
-  // bleed the same state across every month (the "shows same data for all dates"
-  // bug). An occupied bed with no record for the selected period has no bill
-  // that month (e.g. a month before move-in, or rent not generated yet).
-  const isPaid = rentRecord?.status === 'paid';
-  const isVerify = rentRecord?.status === 'verify';
-  const noBill = !isVacant && !isGuest && !rentRecord;
+  // Payment status is per-SELECTED-MONTH and comes ONLY from that month's rent
+  // record (never the bed's month-agnostic status). No record — or a cancelled
+  // one — means "no bill" that month, never "due".
+  const status = bedPeriodStatus(bed, rentRecord);
+  const isVacant = status === 'vacant';
+  const isMaintenance = status === 'maintenance';
+  const isGuest = status === 'guest';
+  const isPaid = status === 'paid';
+  const isVerify = status === 'verify';
+  const noBill = status === 'noBill';
 
-  // Tile tint encodes the status (guest = sky, distinct from monthly tenants):
+  // Tile tint encodes the status (guest = sky, maintenance = amber):
   // paid → mint · due → peach · verify → violet · vacant / no bill → slate.
-  const tint: Tint = isVacant
-    ? 'slate'
-    : isGuest
-    ? 'sky'
-    : isPaid
-    ? 'mint'
-    : isVerify
-    ? 'violet'
-    : noBill
-    ? 'slate'
-    : 'peach';
+  const tint: Tint = TILE_TINT[status];
 
   const handleSendReminder = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!bed.tenantPhone) return;
 
+    // Quote what is actually outstanding on this month's bill (part payments
+    // and utility shares included); bed rent only when there's no bill yet.
+    const amountRupees = rentRecord ? balanceDuePaise(rentRecord) / 100 : bed.monthlyRent;
     const message = `Namaste ${bed.tenantName || 'Resident'} ji 🙏,\n\nFriendly reminder from ${pgName}: rent of ${formatCurrency(
-      bed.monthlyRent
+      amountRupees
     )} for Bed ${bed.bedLabel} is due.\n\nPlease pay to UPI: ${ownerUpi || 'our PG UPI'}.\n\nThank you,\n${ownerName || 'PG Management'}`;
 
     const link = getWhatsAppLink(bed.tenantPhone, message);
     window.open(link, '_blank');
   };
 
-  const openTile = () => (onSelectBed ? onSelectBed(bed) : isVacant ? onAddTenant(bed) : undefined);
+  const openTile = () =>
+    onSelectBed ? onSelectBed(bed) : isVacant && canAssign ? onAddTenant(bed) : undefined;
 
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-label={`Bed ${bed.bedLabel}${isVacant ? ', vacant' : bed.tenantName ? `, ${bed.tenantName}` : ''} — open details`}
+      aria-label={bedTileLabel(bed, status)}
       onClick={openTile}
       onKeyDown={activateOnKey(openTile)}
       className={`tint-card tint-${tint} @container group relative flex h-full cursor-pointer flex-col gap-2.5 p-3 text-left press lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
@@ -142,6 +172,11 @@ export function BedCard({
         </span>
         {isVacant ? (
           <Badge variant="vacant">Vacant</Badge>
+        ) : isMaintenance ? (
+          <Badge variant="default">
+            <Wrench className="h-3 w-3" />
+            Maintenance
+          </Badge>
         ) : isGuest ? (
           <Badge variant="cyan" dot>Guest</Badge>
         ) : isPaid ? (
@@ -149,7 +184,7 @@ export function BedCard({
         ) : isVerify ? (
           <Badge variant="verify" dot>Verify</Badge>
         ) : noBill ? (
-          <Badge variant="default">No bill</Badge>
+          <Badge variant="default">{rentHidden ? 'Occupied' : 'No bill'}</Badge>
         ) : (
           <Badge variant="pending" dot>Due</Badge>
         )}
@@ -173,9 +208,11 @@ export function BedCard({
 
       {/* Resident or vacant info */}
       <div className="min-w-0 flex-1">
-        {isVacant ? (
+        {isVacant || isMaintenance ? (
           <div>
-            <span className="block text-xs font-medium text-muted">Available Unit</span>
+            <span className="block text-xs font-medium text-muted">
+              {isMaintenance ? 'Under maintenance' : 'Available Unit'}
+            </span>
             <span className="font-mono-numbers text-sm font-extrabold text-ink">
               {formatCurrency(bed.monthlyRent)}/mo
             </span>
@@ -195,7 +232,7 @@ export function BedCard({
 
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-1.5 border-t border-white/80 pt-2.5">
-        {isVacant ? (
+        {isVacant && canAssign ? (
           <Button
             variant="outline"
             className="w-full"
@@ -209,9 +246,11 @@ export function BedCard({
               Assign<span className="sr-only @[11rem]:not-sr-only"> Resident</span>
             </span>
           </Button>
+        ) : isVacant || isMaintenance ? (
+          <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-ink-2/50 transition-colors group-hover:text-brand" />
         ) : (
           <>
-            {isVerify && rentRecord && (
+            {canCollect && isVerify && rentRecord && (
               <TileIconButton
                 title="Verify Proof"
                 className="text-brand-700"
@@ -226,7 +265,7 @@ export function BedCard({
 
             {/* Rent actions only when there IS a bill this month (guests are billed
                 via guest stays; "No bill" beds have nothing to remind or mark). */}
-            {!isPaid && !isGuest && !noBill && rentRecord && (
+            {canCollect && !isPaid && !isGuest && !noBill && rentRecord && (
               <>
                 <TileIconButton
                   title="Send WhatsApp Reminder"

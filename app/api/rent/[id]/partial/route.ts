@@ -25,14 +25,21 @@ export const POST = withErrorHandler(
           throw new AppError(400, 'Invalid JSON body');
         }
 
+        // Money is integer paise (AGENTS §6). Validate the TYPE too: a string
+        // "500" used to concatenate in the service (5000 + "500" → "5000500")
+        // and mark the bill fully paid; fractions were stored as-is.
         const amountPaise =
-          body.amountPaise ??
-          (typeof body.amountRupees === 'number'
-            ? Math.round(body.amountRupees * 100)
-            : undefined);
+          typeof body.amountPaise === 'number'
+            ? body.amountPaise
+            : typeof body.amountRupees === 'number' && Number.isFinite(body.amountRupees)
+              ? Math.round(body.amountRupees * 100)
+              : undefined;
 
-        if (!amountPaise || amountPaise <= 0) {
+        if (amountPaise === undefined || !Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
           throw new AppError(400, 'A positive payment amount is required');
+        }
+        if (body.paymentReference !== undefined && typeof body.paymentReference !== 'string') {
+          throw new AppError(400, 'Invalid payment reference');
         }
 
         const record = await rentService.recordPartialPayment(

@@ -16,6 +16,9 @@ export interface DrawerProps {
  * md+: a right-side panel with rounded leading corners. Behaviour (focus
  * trap entry, Escape, scroll lock, restore focus) is unchanged.
  */
+/** Open drawers, bottom → top (module-level: shared by every Drawer instance). */
+const openDrawerStack: string[] = [];
+
 export function Drawer({
   isOpen,
   onClose,
@@ -26,11 +29,20 @@ export function Drawer({
   width = "md",
 }: DrawerProps) {
   const titleId = React.useId();
+  const stackId = React.useId();
   const descId = React.useId();
   const panelRef = React.useRef<HTMLDivElement>(null);
+  // Latest onClose without re-running the focus effect: callers often pass an
+  // inline function, and re-running on every parent re-render (e.g. a live list
+  // or a chat refresh) yanked focus out of the field being typed in.
+  const onCloseRef = React.useRef(onClose);
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   React.useEffect(() => {
     if (!isOpen) return;
+    openDrawerStack.push(stackId);
     document.body.style.overflow = "hidden";
 
     // Move focus into the dialog so keyboard/screen-reader users land here and
@@ -43,8 +55,11 @@ export function Drawer({
     focusTarget?.focus?.();
 
     const onKey = (e: KeyboardEvent) => {
+      // Stacked drawers (e.g. bed drawer → proof drawer): only the TOP one
+      // reacts to keys — Escape used to close every open drawer at once.
+      if (openDrawerStack[openDrawerStack.length - 1] !== stackId) return;
       if (e.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       // Focus trap: keep Tab / Shift+Tab inside the panel so focus can't escape
@@ -72,11 +87,14 @@ export function Drawer({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = "";
+      const i = openDrawerStack.lastIndexOf(stackId);
+      if (i >= 0) openDrawerStack.splice(i, 1);
+      // Unlock page scroll only when no other drawer is still open underneath.
+      if (openDrawerStack.length === 0) document.body.style.overflow = "";
       window.removeEventListener("keydown", onKey);
       previouslyFocused?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, stackId]);
 
   if (!isOpen) return null;
 

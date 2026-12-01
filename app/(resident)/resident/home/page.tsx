@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { LoadError } from '@/components/ui/load-error';
@@ -8,7 +8,13 @@ import { CardListSkeleton } from '@/components/ui/skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
-import { ChevronRight, Search, Download, MapPin, Compass } from 'lucide-react';
+import { ChevronRight, Search, Download, MapPin, Compass, KeyRound, Link2 } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { apiPost } from '@/lib/client/api';
+import { apiDownloadUrl } from '@/lib/client/tabSession';
+import { errorMessage } from '@/lib/utils';
+import toast from 'react-hot-toast';
 import { SupportLink } from '@/components/ui/support-link';
 import { HeroHeader, SectionHeader } from '@/components/ui/dashboard-kit';
 import { IconTile } from '@/components/brand/Icon3D';
@@ -22,15 +28,92 @@ interface Tenancy {
   active: boolean;
 }
 
+/**
+ * Link a PG stay by proving the pass the PG sent (link + 4-digit PIN). The
+ * phone typed at sign-up is never trusted on its own, so this is how a resident
+ * account first sees its stays.
+ */
+function LinkStayCard({ onLinked }: { onLinked: () => void }) {
+  const [pass, setPass] = useState('');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (pass.trim().length < 10) return setError('Paste the pass link your PG sent you on WhatsApp.');
+    if (!/^\d{4}$/.test(pin)) return setError('Enter the 4-digit PIN (the last 4 digits of your phone).');
+    setBusy(true);
+    setError('');
+    try {
+      await apiPost('/api/resident/link', { pass: pass.trim(), pin });
+      toast.success('Your PG stay is now linked to this account');
+      setPass('');
+      setPin('');
+      onLinked();
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'Couldn’t link that pass. Please check the link and PIN.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="app-card space-y-3 p-5" aria-labelledby="link-stay-title">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand">
+          <Link2 className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 id="link-stay-title" className="text-[16px] font-extrabold text-ink">Link your PG stay</h2>
+          <p className="mt-0.5 text-[13px] font-medium leading-relaxed text-muted">
+            Paste the pass link your PG sent you and enter its PIN. This keeps your rent and stay details private to you.
+          </p>
+        </div>
+      </div>
+      <Input
+        label="Pass link"
+        leading={<Link2 />}
+        inputMode="url"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        placeholder="https://…/t/…"
+        value={pass}
+        onChange={(e) => setPass(e.target.value)}
+      />
+      <Input
+        label="PIN"
+        leading={<KeyRound />}
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={4}
+        placeholder="Last 4 digits of your phone"
+        value={pin}
+        onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        error={error || undefined}
+      />
+      <Button type="submit" variant="solid" size="full" loading={busy} className="!h-12">
+        Link my stay
+      </Button>
+    </form>
+  );
+}
+
 export default function ResidentHome() {
   // A transient server error no longer looks like "you have no PG" — a genuine
   // empty response still shows the discover state; a failure shows error + Retry.
   const { data, loading, error, reload } = useAsyncData(
-    () => fetchJson<{ resident?: { name?: string }; tenancies?: Tenancy[] }>('/api/resident/me'),
+    () =>
+      fetchJson<{ resident?: { name?: string }; tenancies?: Tenancy[] }>(
+        '/api/resident/me'
+      ),
     []
   );
   const resident = data?.resident ?? null;
   const tenancies = data?.tenancies ?? [];
+  const [showLink, setShowLink] = useState(false);
 
   if (loading) {
     return (
@@ -90,14 +173,28 @@ export default function ResidentHome() {
         <Link href="/resident/discover" className="btn-soft !h-11 !px-4 text-[13px]">
           <Compass className="h-4 w-4 text-brand" /> Discover PGs
         </Link>
+        <Link href="/resident/requests" className="btn-soft !h-11 !px-4 text-[13px]">
+          <Search className="h-4 w-4 text-brand" /> My requests
+        </Link>
       </HeroHeader>
 
+      {tenancies.length === 0 || showLink ? (
+          <LinkStayCard onLinked={reload} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowLink(true)}
+            className="min-h-11 text-[13px] font-bold text-brand-700 hover:underline"
+          >
+            Have a pass for another stay? Link it
+          </button>
+        )}
       {tenancies.length === 0 ? (
         <div className="app-card p-2">
           <EmptyState
             illustration="clipboard"
             title="No PG linked yet"
-            description="If your PG owner added you with this phone number, it'll appear here — or find a PG to join."
+            description="Link the pass your PG sent you above, or find a PG and ask to join — the owner confirms your room and it appears here."
             action={
               <Link href="/resident/discover" className="btn-pill">
                 <Search className="w-4 h-4" /> Find a PG
@@ -140,7 +237,7 @@ export default function ResidentHome() {
           type="button"
           onClick={() => {
             const a = document.createElement('a');
-            a.href = '/api/resident/export';
+            a.href = apiDownloadUrl('/api/resident/export', 'resident');
             a.download = '';
             document.body.appendChild(a);
             a.click();

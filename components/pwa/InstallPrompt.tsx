@@ -96,7 +96,7 @@ export function InstallPrompt() {
           type="button"
           onClick={dismiss}
           aria-label="Dismiss"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-faint hover:text-ink-2 press"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-faint hover:text-ink-2 press"
         >
           <X className="h-4 w-4" />
         </button>

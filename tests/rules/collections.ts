@@ -56,6 +56,8 @@ export const SERVER_ONLY = [
   'idempotency_keys',
   'property_photos', // R-S1/R-S2: public data is served as DTOs by /api/discover + /api/reviews
   'pg_reviews',
+  'push_tokens', // FCM device tokens — written/read only by push.service
+  'notifications', // in-app notification center — served per-recipient by /api/notifications
 ] as const;
 
 /** Bespoke rules, each covered explicitly in special.test.ts. */

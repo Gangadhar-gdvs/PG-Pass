@@ -29,6 +29,21 @@ function stripUndefined(d: Data): Data {
   return out;
 }
 
+/** Apply `FieldValue.increment(n)` sentinels against the previous doc. */
+function applyTransforms(prev: Data, patch: Data): Data {
+  const out: Data = {};
+  for (const [k, v] of Object.entries(patch)) {
+    const ctor = v && typeof v === 'object' ? (v as object).constructor?.name : '';
+    if (ctor === 'NumericIncrementTransform') {
+      const operand = (v as unknown as { operand: number }).operand;
+      out[k] = (typeof prev[k] === 'number' ? (prev[k] as number) : 0) + operand;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 function sortValue(v: unknown): number | string {
   if (v && typeof v === 'object' && 'toMillis' in v && typeof (v as { toMillis: unknown }).toMillis === 'function') {
     return (v as { toMillis: () => number }).toMillis();
@@ -79,13 +94,24 @@ export class FakeDb {
     return out;
   }
 
+  /** Like Admin SDK `db.getAll(...refs)`. */
+  async getAll(...refs: FakeDocRef[]) {
+    return refs.map((r) => r.snapshot());
+  }
+
   batch() {
     const ops: Array<() => void> = [];
     return {
-      set: (ref: FakeDocRef, data: Data) => ops.push(() => ref.setSync(data)),
+      set: (ref: FakeDocRef, data: Data, opts?: { merge?: boolean }) => ops.push(() => ref.setSync(data, opts)),
+      /** `create` fails the whole batch if the doc already exists (atomic). */
+      create: (ref: FakeDocRef, data: Data) => ops.push(() => ref.createSync(data)),
+      // Preconditions (lastUpdateTime) are accepted and ignored in the fake.
       update: (ref: FakeDocRef, data: Data) => ops.push(() => ref.updateSync(data)),
       delete: (ref: FakeDocRef) => ops.push(() => ref.deleteSync()),
-      commit: async () => ops.forEach((op) => op()),
+      commit: async () => {
+        // Validate creates first so a failing batch applies nothing.
+        ops.forEach((op) => op());
+      },
     };
   }
 }
@@ -104,6 +130,10 @@ export class FakeSnapshot {
   data() {
     return this.value ? clone(this.value) : undefined;
   }
+  /** Stand-in for the Admin SDK's snapshot.updateTime (used as a precondition). */
+  get updateTime() {
+    return this.value ? { toMillis: () => 0 } : undefined;
+  }
 }
 
 export class FakeDocRef {
@@ -121,14 +151,20 @@ export class FakeDocRef {
   setSync(data: Data, opts?: { merge?: boolean }) {
     const c = this.db.col(this.collectionName);
     const prev = opts?.merge ? c.get(this.id) || {} : {};
-    c.set(this.id, clone({ ...prev, ...stripUndefined(data) }));
+    c.set(this.id, clone({ ...prev, ...applyTransforms(prev, stripUndefined(data)) }));
+    this.db.writes++;
+  }
+  createSync(data: Data) {
+    const c = this.db.col(this.collectionName);
+    if (c.has(this.id)) throw new Error(`ALREADY_EXISTS: ${this.collectionName}/${this.id}`);
+    c.set(this.id, clone(stripUndefined(data)));
     this.db.writes++;
   }
   updateSync(patch: Data) {
     const c = this.db.col(this.collectionName);
     const prev = c.get(this.id);
     if (!prev) throw new Error(`NOT_FOUND: ${this.collectionName}/${this.id}`);
-    c.set(this.id, clone({ ...prev, ...stripUndefined(patch) }));
+    c.set(this.id, clone({ ...prev, ...applyTransforms(prev, stripUndefined(patch)) }));
     this.db.writes++;
   }
   deleteSync() {
@@ -144,9 +180,34 @@ export class FakeDocRef {
   async delete() {
     this.deleteSync();
   }
+  /** Subcollection: stored as the collection `<col>/<id>/<name>`. */
+  collection(name: string) {
+    return new FakeCollection(this.db, `${this.collectionName}/${this.id}/${name}`);
+  }
 }
 
-type Filter = { field: string; value: unknown };
+type Filter = { field: string; op: string; value: unknown };
+
+function matches(d: Data, f: Filter): boolean {
+  if (!(f.field in d)) return false;
+  const v = d[f.field];
+  switch (f.op) {
+    case '==':
+      return v === f.value;
+    case 'in':
+      return Array.isArray(f.value) && f.value.includes(v);
+    case '<=':
+      return sortValue(v) <= sortValue(f.value);
+    case '<':
+      return sortValue(v) < sortValue(f.value);
+    case '>=':
+      return sortValue(v) >= sortValue(f.value);
+    case '>':
+      return sortValue(v) > sortValue(f.value);
+    default:
+      throw new Error(`FakeDb does not support '${f.op}'`);
+  }
+}
 
 export class FakeQuery {
   constructor(
@@ -157,8 +218,36 @@ export class FakeQuery {
     protected max: number | null = null
   ) {}
   where(field: string, op: string, value: unknown) {
-    if (op !== '==') throw new Error(`FakeDb only supports '==' (got ${op})`);
-    return new FakeQuery(this.db, this.collectionName, [...this.filters, { field, value }], this.order, this.max);
+    return new FakeQuery(this.db, this.collectionName, [...this.filters, { field, op, value }], this.order, this.max);
+  }
+  /** Field projection — the fake returns whole docs. */
+  select() {
+    return this;
+  }
+  /** Like `query.count().get()` → `{ data: () => ({ count }) }`. */
+  count() {
+    return { get: async () => ({ data: () => ({ count: this.runSync().size }) }) };
+  }
+  /** Like `query.aggregate({ a: AggregateField.count(), b: AggregateField.sum('f') … })`. */
+  aggregate(spec: Record<string, { aggregateType: 'count' | 'sum' | 'avg'; _field?: string }>) {
+    return {
+      get: async () => {
+        const rows = this.runSync().docs.map((d) => d.data() as Data);
+        const out: Record<string, number | null> = {};
+        for (const [key, f] of Object.entries(spec)) {
+          const vals = rows.map((r) => r[f._field ?? '']).filter((v): v is number => typeof v === 'number');
+          out[key] =
+            f.aggregateType === 'count'
+              ? rows.length
+              : f.aggregateType === 'sum'
+                ? vals.reduce((a, b) => a + b, 0)
+                : vals.length
+                  ? vals.reduce((a, b) => a + b, 0) / vals.length
+                  : null;
+        }
+        return { data: () => out };
+      },
+    };
   }
   orderBy(field: string, dir: 'asc' | 'desc' = 'asc') {
     return new FakeQuery(this.db, this.collectionName, this.filters, { field, dir }, this.max);
@@ -166,9 +255,16 @@ export class FakeQuery {
   limit(n: number) {
     return new FakeQuery(this.db, this.collectionName, this.filters, this.order, n);
   }
+  /** Like `limitToLast(n)` (requires orderBy): the LAST n rows, in order. */
+  limitToLast(n: number) {
+    const q = new FakeQuery(this.db, this.collectionName, this.filters, this.order, null);
+    q.tail = n;
+    return q;
+  }
+  tail: number | null = null;
   runSync() {
     let rows = Array.from(this.db.col(this.collectionName).entries()).filter(([, d]) =>
-      this.filters.every((f) => f.field in d && d[f.field] === f.value)
+      this.filters.every((f) => matches(d, f))
     );
     if (this.order) {
       const { field, dir } = this.order;
@@ -180,6 +276,7 @@ export class FakeQuery {
       });
     }
     if (this.max !== null) rows = rows.slice(0, this.max);
+    if (this.tail !== null) rows = rows.slice(-this.tail);
     const docs = rows.map(([id, d]) => new FakeSnapshot(new FakeDocRef(this.db, this.collectionName, id), d));
     return { docs, empty: docs.length === 0, size: docs.length };
   }
@@ -195,6 +292,12 @@ export class FakeCollection extends FakeQuery {
   doc(id?: string) {
     return new FakeDocRef(this.db, this.collectionName, id ?? this.db.nextId());
   }
+  /** Like `collection().add(data)` — auto-id write. */
+  async add(data: Data) {
+    const ref = this.doc();
+    ref.setSync(data);
+    return ref;
+  }
 }
 
 export class FakeTransaction {
@@ -209,6 +312,10 @@ export class FakeTransaction {
   }
   set(ref: FakeDocRef, data: Data, opts?: { merge?: boolean }) {
     this.ops.push(() => ref.setSync(data, opts));
+    return this;
+  }
+  create(ref: FakeDocRef, data: Data) {
+    this.ops.push(() => ref.createSync(data));
     return this;
   }
   update(ref: FakeDocRef, patch: Data) {

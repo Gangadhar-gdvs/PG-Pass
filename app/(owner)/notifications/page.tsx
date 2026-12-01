@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/drawer';
 import { NotificationsPanel } from '@/components/notifications/NotificationsPanel';
 import { useNotifications } from '@/hooks/useNotifications';
+import { useOwnerSession } from '@/hooks/useOwner';
+import { LoadError } from '@/components/ui/load-error';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost } from '@/lib/client/api';
 import { errorMessage } from '@/lib/utils';
@@ -15,7 +17,11 @@ import { Send, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function OwnerNotificationsPage() {
-  const { notifications, loading, unreadCount, markRead, markAllRead, refresh } = useNotifications();
+  const { notifications, loading, error, reload, unreadCount, markRead, markAllRead, refresh } =
+    useNotifications({ full: true });
+  const { role } = useOwnerSession();
+  // Composing is owner-only on the server (POST /api/notifications/compose).
+  const canCompose = role !== 'staff';
   const [composeOpen, setComposeOpen] = useState(false);
 
   return (
@@ -26,21 +32,29 @@ export default function OwnerNotificationsPage() {
         title="Notifications"
         subtitle="Your alerts and announcements."
         actions={
-          <Button type="button" size="sm" onClick={() => setComposeOpen(true)}>
-            <Plus className="mr-1.5 h-4 w-4" /> New notification
-          </Button>
+          canCompose ? (
+            <Button type="button" size="sm" onClick={() => setComposeOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" /> New notification
+            </Button>
+          ) : undefined
         }
       />
 
-      <NotificationsPanel
-        notifications={notifications}
-        loading={loading}
-        unreadCount={unreadCount}
-        onMarkRead={markRead}
-        onMarkAllRead={markAllRead}
-      />
+      {error && notifications.length === 0 ? (
+        <LoadError message={error} onRetry={reload} />
+      ) : (
+        <NotificationsPanel
+          notifications={notifications}
+          loading={loading}
+          unreadCount={unreadCount}
+          onMarkRead={markRead}
+          onMarkAllRead={markAllRead}
+        />
+      )}
 
-      <ComposeDrawer open={composeOpen} onClose={() => setComposeOpen(false)} onSent={refresh} />
+      {canCompose && (
+        <ComposeDrawer open={composeOpen} onClose={() => setComposeOpen(false)} onSent={refresh} />
+      )}
     </div>
   );
 }

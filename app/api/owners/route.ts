@@ -9,7 +9,7 @@ export const GET = withErrorHandler(
   withAuth(
     async (req: NextRequest, ctx: { auth: AuthContext }) => {
       const ownerId = ctx.auth.ownerId || ctx.auth.uid;
-      const profile = await ownersService.getProfile(ownerId);
+      const profile = await ownersService.getClientProfile(ownerId);
       if (!profile) {
         throw new AppError(404, 'Owner profile not found');
       }

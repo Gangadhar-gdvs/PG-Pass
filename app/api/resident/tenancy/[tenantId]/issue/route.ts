@@ -15,6 +15,11 @@ export const POST = withErrorHandler(
       ) => {
         const { tenantId } = await ctx.params;
         const tenant = await residentsService.assertOwnTenant(ctx.auth.uid, tenantId);
+        // Past stays stay viewable (receipts/history) but can't raise new issues.
+        const today = new Date().toISOString().slice(0, 10);
+        if (tenant.deletedAt || (tenant.moveOutDate && tenant.moveOutDate < today)) {
+          throw new AppError(409, 'This stay has ended, so new issues can’t be raised for it.');
+        }
 
         let body: { category?: string; description?: string };
         try {

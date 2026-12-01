@@ -1,13 +1,9 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
-import { Owner, Bed, Tenant, RentRecord, Timestampish } from '@/types';
-import { getCurrentPeriod, tsToMillis } from '@/lib/utils';
-import { ACCOUNT_STATUS } from '@/lib/constants/status';
-import type {
-  DocumentData,
-  QueryDocumentSnapshot,
-  QuerySnapshot,
-} from 'firebase-admin/firestore';
+import type { Owner, Bed, Tenant, RentRecord, Timestampish } from '@/types';
+import { getCurrentPeriod } from '@/lib/utils';
+import { ACCOUNT_STATUS, BED_STATUS, RENT_STATUS } from '@/lib/constants/status';
+import { summaryService } from './summary.service';
 
 interface StaffDoc {
   id: string;
@@ -32,45 +28,42 @@ export interface AdminStaffSummary {
   deleted: boolean;
 }
 
+/**
+ * One PG in the admin directory / overview. COUNTS ONLY — the full bed /
+ * resident / rent / staff lists are loaded on demand by `getPgAdminDetail`
+ * when the admin opens that PG (`/admin/pgs/[ownerId]`).
+ */
 export interface SuperAdminPgOverview {
   owner: Owner;
   /** Owner doc exists but onboarding never finished (no PG name yet) — e.g. a
    *  fresh sign-up whose doc only holds session fields. */
   setupPending: boolean;
   totalBeds: number;
+  /** Non-vacant beds (occupied, guest, maintenance) — same rule as the owner dashboard. */
   occupiedBeds: number;
-  paidBeds: number;
-  pendingBeds: number;
-  totalRevenuePotential: number;
-  totalCollected: number;
-  totalPending: number;
+  vacantBeds: number;
+  /** Non-deleted resident records (current + moved-out history). */
   tenantsCount: number;
-  tenants: Tenant[];
-  beds: Bed[];
-  records: RentRecord[];
-  staff: AdminStaffSummary[];
+  /** Monthly rent across every bed (₹). */
+  totalRevenuePotential: number;
+  /** Monthly rent across non-vacant beds (₹). */
+  occupiedPotential: number;
+  /** This period's rent bills by status. */
+  paidRecords: number;
+  pendingRecords: number;
 }
 
 export interface SuperAdminPlatformOverview {
   allPgs: SuperAdminPgOverview[];
   platformTotalPgs: number;
   platformTotalBeds: number;
+  platformOccupiedBeds: number;
   platformTotalResidents: number;
   platformTotalVolume: number;
+  /** Billing period the per-PG bill counts refer to (YYYY-MM). */
+  period: string;
 }
 
-/**
- * Server-only super-admin platform overview.
- *
- * Replaces the former client-side `getSuperAdminPlatformOverview()` scan in
- * lib/firestore.ts, which ran unbounded `getDocs()` over every collection from
- * the browser and was gated by a client-exposed secret. This runs via the Admin
- * SDK behind `withAuth({ roles: ['admin'] })`, so authorization is a verified
- * custom claim, not a bundled string.
- *
- * NOTE: still an unbounded scan — acceptable at pilot scale. Past a few dozen
- * PGs this should read a precomputed nightly `metrics/{date}` document instead.
- */
 /**
  * Live platform totals via zero-payload `count()` aggregations for paginated
  * platforms (when page 1 already loaded every owner, `getPlatformOverview`
@@ -84,16 +77,21 @@ export interface SuperAdminPlatformOverview {
 async function getPlatformTotalsFromAggregations(): Promise<{
   platformTotalPgs: number;
   platformTotalBeds: number;
+  platformOccupiedBeds: number;
   platformTotalResidents: number;
 }> {
-  const [ownersAgg, bedsAgg, tenantsAgg] = await Promise.all([
+  const beds = () => adminDb.collection('beds').where('deletedAt', '==', null);
+  const [ownersAgg, bedsAgg, vacantAgg, tenantsAgg] = await Promise.all([
     adminDb.collection('owners').where('accountStatus', '==', ACCOUNT_STATUS.ACTIVE).count().get(),
-    adminDb.collection('beds').where('deletedAt', '==', null).count().get(),
+    beds().count().get(),
+    beds().where('status', '==', BED_STATUS.VACANT).count().get(),
     adminDb.collection('tenants').where('deletedAt', '==', null).count().get(),
   ]);
+  const platformTotalBeds = bedsAgg.data().count;
   return {
     platformTotalPgs: ownersAgg.data().count,
-    platformTotalBeds: bedsAgg.data().count,
+    platformTotalBeds,
+    platformOccupiedBeds: Math.max(0, platformTotalBeds - vacantAgg.data().count),
     platformTotalResidents: tenantsAgg.data().count,
   };
 }
@@ -125,24 +123,50 @@ export function toAdminOwner(raw: Record<string, unknown> & { id: string }): { o
 }
 
 /**
- * Paginated super-admin overview.
+ * Per-PG headline numbers from zero-payload COUNT/SUM aggregations (the same
+ * `summaryService` the owner dashboard uses — every query is covered by an
+ * existing index). ~7 aggregation reads per PG instead of reading every bed,
+ * resident, bill and staff doc (the old ~3k-reads-per-load cliff, audit F5).
+ */
+async function getPgCounts(owner: Owner): Promise<SuperAdminPgOverview> {
+  const [summary, tenantsAgg] = await Promise.all([
+    summaryService.getOwnerSummary(owner.id),
+    adminDb
+      .collection('tenants')
+      .where('ownerId', '==', owner.id)
+      .where('deletedAt', '==', null)
+      .count()
+      .get(),
+  ]);
+  return {
+    owner,
+    setupPending: !owner.pgName.trim(),
+    totalBeds: summary.totalBeds,
+    occupiedBeds: summary.occupiedBeds,
+    vacantBeds: summary.vacantBeds,
+    tenantsCount: tenantsAgg.data().count,
+    totalRevenuePotential: summary.monthlyPotential,
+    occupiedPotential: summary.occupiedPotential,
+    paidRecords: summary.paidRecords,
+    pendingRecords: summary.pendingRecords,
+  };
+}
+
+/**
+ * Paginated super-admin overview (Overview page + PG directory).
  *
- * Previously this scanned EVERY owner/bed/tenant/staff doc into memory and did
- * O(owners × beds) in-memory joins — an OOM/timeout cliff past a few dozen PGs.
- * Now:
- *  - platform totals come from the precomputed metrics doc (O(1));
- *  - the owners list is PAGINATED (default 50);
- *  - per-PG detail is loaded only for the owners ON THIS PAGE, via targeted
- *    per-owner queries run concurrently — bounded work, no full-collection scan.
+ *  - the owners list is PAGINATED by document id (default 50, max 100);
+ *  - each PG on the page gets COUNTS via aggregations (no list reads);
+ *  - platform totals come from live `count()` aggregations, or straight from
+ *    `allPgs` when page 1 already holds every owner.
  *
- * `cursor` is the last owner id from the previous page (createdAt-desc order).
+ * `cursor` is the last owner id from the previous page (`__name__` order).
  */
 export async function getPlatformOverview(
   pageSize = 50,
   cursor?: string
 ): Promise<SuperAdminPlatformOverview & { nextCursor: string | null }> {
-  const period = getCurrentPeriod();
-  const safeSize = Math.min(Math.max(pageSize, 1), 100);
+  const safeSize = Math.min(Math.max(Number.isFinite(pageSize) ? Math.floor(pageSize) : 50, 1), 100);
 
   // 1. Load a bounded page of owners ordered by document id (`__name__`), which
   //    is always present so NO owner is silently excluded.
@@ -151,162 +175,313 @@ export async function getPlatformOverview(
   const ownersPage = await q.get();
 
   const owners = ownersPage.docs.map((d) => toAdminOwner({ ...d.data(), id: d.id }).owner);
-  const nextCursor =
-    owners.length === safeSize ? owners[owners.length - 1].id : null;
+  const nextCursor = owners.length === safeSize ? owners[owners.length - 1].id : null;
   const hasAllOwnersOnFirstPage = !cursor && nextCursor === null;
 
-  const totalsPromise = hasAllOwnersOnFirstPage
-    ? Promise.resolve(null)
-    : getPlatformTotalsFromAggregations();
-
-  // 2. For ONLY the owners on this page, load their beds/tenants/records/staff
-  //    via per-owner queries in parallel. This is O(pageSize) targeted queries,
-  //    not a full-collection scan.
+  // 2. Counts for ONLY the owners on this page (bounded, concurrent).
   const [totalsAgg, allPgs] = await Promise.all([
-    totalsPromise,
-    Promise.all(
-      owners.map(async (owner): Promise<SuperAdminPgOverview> => {
-      const [bedsSnap, tenantsSnap, recordsSnap, staffSnap] = await Promise.all([
-        adminDb.collection('beds').where('ownerId', '==', owner.id).where('deletedAt', '==', null).limit(500).get(),
-        adminDb.collection('tenants').where('ownerId', '==', owner.id).where('deletedAt', '==', null).limit(500).get(),
-        adminDb.collection('rent_records').where('ownerId', '==', owner.id).where('period', '==', period).limit(500).get(),
-        adminDb.collection('staff').where('ownerId', '==', owner.id).limit(50).get(),
-      ]);
-
-      const pgBeds = bedsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Bed));
-      const pgTenants = tenantsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Tenant));
-      const pgRecords = recordsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as RentRecord));
-      const pgStaff: AdminStaffSummary[] = staffSnap.docs
-        .map((d) => ({ ...d.data(), id: d.id } as StaffDoc))
-        .map((s) => {
-          const agg = s.ratingAgg || { count: 0, sum: 0 };
-          const count = agg.count || 0;
-          const sum = agg.sum || 0;
-          return {
-            uid: s.id,
-            name: s.name || 'Staff',
-            email: s.email || '',
-            phone: s.phone || '',
-            accountStatus: s.accountStatus || 'active',
-            permissions: Array.isArray(s.permissions)
-              ? (s.permissions as string[])
-              : [],
-            ratingAvg: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,
-            ratingCount: count,
-            deleted: !!s.deletedAt,
-          };
-        });
-
-    const recordMap = new Map<string, RentRecord>();
-    pgRecords.forEach((r) => {
-      if (r.bedId) recordMap.set(r.bedId, r);
-    });
-
-    let totalCollected = 0;
-    let totalPending = 0;
-    let paidBeds = 0;
-    let pendingBeds = 0;
-
-    pgBeds.forEach((bed) => {
-      if (bed.status === 'vacant') return;
-      const rec = recordMap.get(bed.id);
-      const isPaid = bed.status === 'paid' || rec?.status === 'paid';
-      if (isPaid) {
-        paidBeds++;
-        totalCollected += bed.monthlyRent || 0;
-      } else {
-        pendingBeds++;
-        totalPending += bed.monthlyRent || 0;
-      }
-    });
-
-    const occupiedBeds = pgBeds.filter((b) => b.status !== 'vacant').length;
-    const totalRevenuePotential = pgBeds.reduce((sum, b) => sum + (b.monthlyRent || 0), 0);
-
-    return {
-      owner,
-      setupPending: !owner.pgName.trim(),
-      totalBeds: pgBeds.length,
-      occupiedBeds,
-      paidBeds,
-      pendingBeds,
-      totalRevenuePotential,
-      totalCollected,
-      totalPending,
-      tenantsCount: pgTenants.length,
-      tenants: pgTenants,
-      beds: pgBeds,
-      records: pgRecords,
-      staff: pgStaff,
-    };
-    })
-    ),
+    hasAllOwnersOnFirstPage ? Promise.resolve(null) : getPlatformTotalsFromAggregations(),
+    Promise.all(owners.map(getPgCounts)),
   ]);
 
   // When page 1 holds every owner on the platform, compute live totals directly
   // from `allPgs` (accurate even for owners missing `accountStatus` and always
-  // in sync with PG Directory). When paginated, use the live `count()` totals.
+  // in sync with the PG directory). When paginated, use the live `count()` totals.
   const totals = totalsAgg ?? {
     platformTotalPgs: allPgs.filter(
       (p) => !p.setupPending && p.owner.accountStatus !== ACCOUNT_STATUS.SUSPENDED
     ).length,
     platformTotalBeds: allPgs.reduce((acc, p) => acc + p.totalBeds, 0),
+    platformOccupiedBeds: allPgs.reduce((acc, p) => acc + p.occupiedBeds, 0),
     platformTotalResidents: allPgs.reduce((acc, p) => acc + p.tenantsCount, 0),
   };
 
   return {
     allPgs,
-    platformTotalPgs: totals.platformTotalPgs,
-    platformTotalBeds: totals.platformTotalBeds,
-    platformTotalResidents: totals.platformTotalResidents,
+    ...totals,
     // Volume across the PGs on this page (the full-platform volume isn't
     // precomputed; the HUD shows page volume which is the visible set).
     platformTotalVolume: allPgs.reduce((acc, p) => acc + p.totalRevenuePotential, 0),
+    period: getCurrentPeriod(),
     nextCursor,
   };
 }
 
+/* ------------------------------------------------------------------------ */
+/* Per-PG detail (`/admin/pgs/[ownerId]`)                                    */
+/* ------------------------------------------------------------------------ */
+
+/** Bed status for the occupancy matrix: resident-held beds show this month's rent state. */
+export type AdminBedDisplayStatus = 'paid' | 'pending' | 'verify' | 'occupied' | 'guest' | 'maintenance' | 'vacant';
+
+export interface AdminPgBed {
+  id: string;
+  bedLabel: string;
+  roomNumber: string;
+  status: string;
+  displayStatus: AdminBedDisplayStatus;
+  monthlyRent: number;
+  tenantName: string;
+}
+
+export type AdminRentState = 'paid' | 'pending' | 'verify' | 'none';
+
+/** A resident row on the PG detail page — explicit DTO (no phoneLast4, no raw doc). */
+export interface AdminPgResident {
+  id: string;
+  name: string;
+  /** Masked: first 4 digits only, so the last-4 portal PIN never leaves the server. */
+  phoneMasked: string;
+  bedLabel: string;
+  roomNumber: string;
+  monthlyRent: number;
+  moveInDate: string;
+  moveOutDate: string;
+  status: 'current' | 'moved_out';
+  accountStatus: 'active' | 'suspended';
+  rentStatus: AdminRentState;
+  /** Resident pass token so the admin can re-share the /t link (owner can too). */
+  portalToken: string | null;
+}
+
+export interface AdminPgDetail {
+  owner: Owner | null;
+  setupPending: boolean;
+  period: string;
+  summary: {
+    totalBeds: number;
+    occupiedBeds: number;
+    vacantBeds: number;
+    paidBeds: number;
+    pendingBeds: number;
+    totalRevenuePotential: number;
+    totalCollected: number;
+    totalPending: number;
+    currentResidents: number;
+    movedOutResidents: number;
+  };
+  /** Lists are windowed at 500 rows; true when the window is full. */
+  bedsCapped: boolean;
+  beds: AdminPgBed[];
+  residents: AdminPgResident[];
+  staff: AdminStaffSummary[];
+  history: {
+    rentRecords: number;
+    deposits: number;
+    expenses: number;
+    expensesRemoved: number;
+    maintenance: number;
+    reviews: number;
+    logs: number;
+  };
+}
+
+const LIST_WINDOW = 500;
+
+/** First 4 digits + bullets — never the last 4 (that's the resident portal PIN). */
+export function maskPhoneForAdmin(raw: unknown): string {
+  const digits = typeof raw === 'string' ? raw.replace(/\D/g, '').slice(-10) : '';
+  if (digits.length < 6) return '••••••';
+  return `${digits.slice(0, 4)}${'•'.repeat(digits.length - 4)}`;
+}
+
+function toStaffSummary(s: StaffDoc): AdminStaffSummary {
+  const agg = s.ratingAgg || { count: 0, sum: 0 };
+  const count = agg.count || 0;
+  const sum = agg.sum || 0;
+  return {
+    uid: s.id,
+    name: s.name || 'Staff',
+    email: s.email || '',
+    phone: s.phone || '',
+    accountStatus: s.accountStatus || 'active',
+    permissions: Array.isArray(s.permissions) ? (s.permissions as string[]) : [],
+    ratingAvg: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,
+    ratingCount: count,
+    deleted: !!s.deletedAt,
+  };
+}
+
+const EMPTY_SUMMARY: AdminPgDetail['summary'] = {
+  totalBeds: 0,
+  occupiedBeds: 0,
+  vacantBeds: 0,
+  paidBeds: 0,
+  pendingBeds: 0,
+  totalRevenuePotential: 0,
+  totalCollected: 0,
+  totalPending: 0,
+  currentResidents: 0,
+  movedOutResidents: 0,
+};
+
 /**
- * On-demand full history for one PG (admin only). Loaded when the admin opens a
- * PG so the platform overview stays light. Read-only — admin sees everything.
+ * Full detail for ONE PG (admin only), loaded when the admin opens it: beds,
+ * residents (current + moved out) with this month's rent state, staff, and
+ * history counts. Read-only — mutations go through /api/admin/manage,
+ * /api/admin/features and /api/admin/accounts.
  */
-export async function getPgAdminDetail(ownerId: string) {
+export async function getPgAdminDetail(ownerId: string): Promise<AdminPgDetail> {
+  const period = getCurrentPeriod();
+  const col = (name: string) => adminDb.collection(name);
+  const byOwner = (name: string) => col(name).where('ownerId', '==', ownerId);
+
+  const ownerSnap = await col('owners').doc(ownerId).get();
+  if (!ownerSnap.exists) {
+    return {
+      owner: null,
+      setupPending: false,
+      period,
+      summary: EMPTY_SUMMARY,
+      bedsCapped: false,
+      beds: [],
+      residents: [],
+      staff: [],
+      history: { rentRecords: 0, deposits: 0, expenses: 0, expensesRemoved: 0, maintenance: 0, reviews: 0, logs: 0 },
+    };
+  }
+
   const [
-    ownerSnap,
-    recordsSnap,
-    depositsSnap,
+    bedsSnap,
+    tenantsSnap,
+    periodSnap,
+    staffSnap,
     expensesSnap,
-    ticketsSnap,
-    reviewsSnap,
-    logsSnap,
+    rentAgg,
+    depositsAgg,
+    maintenanceAgg,
+    reviewsAgg,
+    logsAgg,
   ] = await Promise.all([
-    adminDb.collection('owners').doc(ownerId).get(),
-    adminDb.collection('rent_records').where('ownerId', '==', ownerId).limit(200).get(),
-    adminDb.collection('deposits').where('ownerId', '==', ownerId).limit(200).get(),
-    adminDb.collection('expenses').where('ownerId', '==', ownerId).limit(200).get(),
-    adminDb.collection('maintenance_tickets').where('ownerId', '==', ownerId).limit(200).get(),
-    adminDb.collection('pg_reviews').where('ownerId', '==', ownerId).limit(100).get(),
-    adminDb.collection('system_logs').where('ownerId', '==', ownerId).limit(100).get(),
+    byOwner('beds').where('deletedAt', '==', null).limit(LIST_WINDOW).get(),
+    byOwner('tenants').where('deletedAt', '==', null).limit(LIST_WINDOW).get(),
+    byOwner('rent_records').where('period', '==', period).limit(LIST_WINDOW).get(),
+    byOwner('staff').limit(50).get(),
+    // Only the soft-delete marker is needed to split active vs removed.
+    byOwner('expenses').select('deletedAt').limit(LIST_WINDOW).get(),
+    byOwner('rent_records').count().get(),
+    byOwner('deposits').count().get(),
+    byOwner('maintenance_tickets').count().get(),
+    byOwner('pg_reviews').count().get(),
+    byOwner('system_logs').count().get(),
   ]);
 
-  type DocRow = DocumentData & {
-    id: string;
-    createdAt?: Timestampish;
-    period?: string;
+  const { owner, setupPending } = toAdminOwner({ ...ownerSnap.data(), id: ownerSnap.id });
+  const beds = bedsSnap.docs.map((d) => ({ ...d.data(), id: d.id }) as Bed);
+  const tenants = tenantsSnap.docs.map((d) => ({ ...d.data(), id: d.id }) as Tenant);
+  const records = periodSnap.docs.map((d) => ({ ...d.data(), id: d.id }) as RentRecord);
+
+  // Rent records link to the RESIDENT (AGENTS §6): resolve a bed's bill via
+  // `bed.tenantId`, never `record.bedId` (not reliable after a bed move).
+  const recordByTenant = new Map<string, RentRecord>();
+  records.forEach((r) => {
+    if (r.tenantId && r.status !== RENT_STATUS.CANCELLED) recordByTenant.set(r.tenantId, r);
+  });
+  const rentStateOf = (tenantId?: string | null): AdminRentState => {
+    const rec = tenantId ? recordByTenant.get(tenantId) : undefined;
+    if (!rec) return 'none';
+    if (rec.status === RENT_STATUS.PAID) return 'paid';
+    if (rec.status === RENT_STATUS.VERIFY) return 'verify';
+    return 'pending';
   };
-  const byCreatedDesc = (a: DocRow, b: DocRow) =>
-    tsToMillis(b.createdAt) - tsToMillis(a.createdAt);
-  const map = (snap: QuerySnapshot): DocRow[] =>
-    snap.docs.map((d: QueryDocumentSnapshot) => ({ ...d.data(), id: d.id }) as DocRow);
+
+  let totalCollected = 0;
+  let totalPending = 0;
+  let paidBeds = 0;
+  let pendingBeds = 0;
+  const bedRentById = new Map<string, number>();
+
+  const bedRows: AdminPgBed[] = beds.map((bed) => {
+    const rent = bed.monthlyRent || 0;
+    bedRentById.set(bed.id, rent);
+    let displayStatus: AdminBedDisplayStatus =
+      bed.status === BED_STATUS.VACANT
+        ? 'vacant'
+        : bed.status === BED_STATUS.GUEST
+          ? 'guest'
+          : bed.status === BED_STATUS.MAINTENANCE
+            ? 'maintenance'
+            : 'occupied';
+    // Only beds held by a resident owe rent — not vacant, maintenance, or
+    // short-stay guest beds (guests are billed separately).
+    if (bed.status === BED_STATUS.OCCUPIED && bed.tenantId) {
+      const state = rentStateOf(bed.tenantId);
+      if (state === 'paid') {
+        paidBeds++;
+        totalCollected += rent;
+        displayStatus = 'paid';
+      } else {
+        pendingBeds++;
+        totalPending += rent;
+        displayStatus = state === 'verify' ? 'verify' : 'pending';
+      }
+    }
+    return {
+      id: bed.id,
+      bedLabel: bed.bedLabel || '',
+      roomNumber: bed.roomNumber || '',
+      status: bed.status,
+      displayStatus,
+      monthlyRent: rent,
+      tenantName: bed.status === BED_STATUS.VACANT ? '' : bed.tenantName || '',
+    };
+  });
+
+  const residents: AdminPgResident[] = tenants
+    .map((t): AdminPgResident => ({
+      id: t.id,
+      name: t.name || 'Resident',
+      phoneMasked: maskPhoneForAdmin(t.phone),
+      bedLabel: t.bedLabel || '',
+      roomNumber: t.roomNumber || '',
+      // Tenant docs rarely store rent — it lives on the bed.
+      monthlyRent: t.monthlyRent ?? bedRentById.get(t.bedId) ?? 0,
+      moveInDate: t.moveInDate || '',
+      moveOutDate: t.moveOutDate || '',
+      status: t.moveOutDate ? 'moved_out' : 'current',
+      accountStatus: t.accountStatus === ACCOUNT_STATUS.SUSPENDED ? 'suspended' : 'active',
+      rentStatus: t.moveOutDate ? 'none' : rentStateOf(t.id),
+      portalToken: !t.moveOutDate && typeof t.token === 'string' && t.token ? t.token : null,
+    }))
+    // Current residents first, then by name.
+    .sort((a, b) =>
+      a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'current' ? -1 : 1
+    );
+
+  const currentResidents = residents.filter((r) => r.status === 'current').length;
+  const vacantBeds = beds.filter((b) => b.status === BED_STATUS.VACANT).length;
+  const expensesRemoved = expensesSnap.docs.filter((d) => !!d.data().deletedAt).length;
 
   return {
-    owner: ownerSnap.exists ? toAdminOwner({ ...ownerSnap.data(), id: ownerSnap.id }).owner : null,
-    rentRecords: map(recordsSnap).sort((a, b) => (b.period || '').localeCompare(a.period || '')),
-    deposits: map(depositsSnap).sort(byCreatedDesc),
-    // Surface soft-deleted expenses too (admin history), flagged.
-    expenses: map(expensesSnap).sort(byCreatedDesc),
-    maintenance: map(ticketsSnap).sort(byCreatedDesc),
-    reviews: map(reviewsSnap).sort(byCreatedDesc),
-    logs: map(logsSnap).sort(byCreatedDesc),
+    owner,
+    setupPending,
+    period,
+    summary: {
+      totalBeds: beds.length,
+      // Occupied = a resident or guest is in it (maintenance beds are neither) —
+      // same rule as the owner summary, so directory and detail agree.
+      occupiedBeds: beds.filter((b) => b.status === BED_STATUS.OCCUPIED || b.status === BED_STATUS.GUEST).length,
+      vacantBeds,
+      paidBeds,
+      pendingBeds,
+      totalRevenuePotential: beds.reduce((sum, b) => sum + (b.monthlyRent || 0), 0),
+      totalCollected,
+      totalPending,
+      currentResidents,
+      movedOutResidents: residents.length - currentResidents,
+    },
+    bedsCapped: beds.length >= LIST_WINDOW,
+    beds: bedRows,
+    residents,
+    staff: staffSnap.docs.map((d) => toStaffSummary({ ...d.data(), id: d.id } as StaffDoc)),
+    history: {
+      rentRecords: rentAgg.data().count,
+      deposits: depositsAgg.data().count,
+      expenses: expensesSnap.docs.length - expensesRemoved,
+      expensesRemoved,
+      maintenance: maintenanceAgg.data().count,
+      reviews: reviewsAgg.data().count,
+      logs: logsAgg.data().count,
+    },
   };
 }

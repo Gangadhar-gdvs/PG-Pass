@@ -221,7 +221,9 @@ function tenantDoc(
   phone: string,
   rentPaise: number,
   rawToken: string,
-  email?: string
+  email?: string,
+  /** The resident app account this stay is linked to (per-stay link). */
+  residentUid?: string
 ): SeedDoc {
   const phoneLast4 = phone.slice(-4);
   return {
@@ -239,6 +241,7 @@ function tenantDoc(
       phone,
       phoneLast4,
       email,
+      ...(residentUid ? { residentUid } : {}),
       idProofType: 'aadhaar',
       accountStatus: ACCOUNT_STATUS.ACTIVE,
       securityDepositPaise: rentPaise, // one month deposit
@@ -356,8 +359,8 @@ export const docs: SeedDoc[] = [
   bedDoc(BED_A4, IDS.ownerA.uid, 2, '201', 'B', 1000000, BED_STATUS.VACANT),
 
   // Tenants of owner A
-  tenantDoc(TENANT_A1, IDS.ownerA.uid, 'Ramesh Kumar', BED_A1, '101', 'A', 'Vikram Singh', IDS.residentA1.phone, 1200000, PORTAL_TOKEN_A1, IDS.residentA1.email),
-  tenantDoc(TENANT_A2, IDS.ownerA.uid, 'Ramesh Kumar', BED_A2, '101', 'B', 'Priya Nair', IDS.residentA2.phone, 1200000, 'mock-portal-token-a2', IDS.residentA2.email),
+  tenantDoc(TENANT_A1, IDS.ownerA.uid, 'Ramesh Kumar', BED_A1, '101', 'A', 'Vikram Singh', IDS.residentA1.phone, 1200000, PORTAL_TOKEN_A1, IDS.residentA1.email, IDS.residentA1.uid),
+  tenantDoc(TENANT_A2, IDS.ownerA.uid, 'Ramesh Kumar', BED_A2, '101', 'B', 'Priya Nair', IDS.residentA2.phone, 1200000, 'mock-portal-token-a2', IDS.residentA2.email, IDS.residentA2.uid),
   tenantDoc(TENANT_A3, IDS.ownerA.uid, 'Ramesh Kumar', BED_A3, '201', 'A', 'Mohan Das', IDS.residentA3.phone, 1000000, 'mock-portal-token-a3'),
 
   // Rent of owner A — every status + an overdue + last month paid
@@ -510,7 +513,7 @@ export const docs: SeedDoc[] = [
     },
   },
 
-  // Resident accounts (linked to tenants by phone)
+  // Resident accounts (each stay links to its account via tenants.residentUid)
   {
     collection: 'residents',
     id: IDS.residentA1.uid,
@@ -556,7 +559,7 @@ export const docs: SeedDoc[] = [
     name: 'Rahul Verma',
     phone: IDS.residentB1.phone,
   }),
-  tenantDoc(TENANT_B1, IDS.ownerB.uid, 'Anita Sharma', BED_B1, '1', 'A', 'Rahul Verma', IDS.residentB1.phone, 900000, PORTAL_TOKEN_B1, IDS.residentB1.email),
+  tenantDoc(TENANT_B1, IDS.ownerB.uid, 'Anita Sharma', BED_B1, '1', 'A', 'Rahul Verma', IDS.residentB1.phone, 900000, PORTAL_TOKEN_B1, IDS.residentB1.email, IDS.residentB1.uid),
   rentDoc(TENANT_B1, IDS.ownerB.uid, PERIOD, 'Rahul Verma', BED_B1, 'A', '1', 900000, RENT_STATUS.PENDING),
   {
     collection: 'residents',

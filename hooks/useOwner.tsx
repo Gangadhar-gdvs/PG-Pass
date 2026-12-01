@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useLayoutEffect } from 'react';
+import { setTabExpectedUid } from '@/lib/client/tabSession';
 import type { Property } from '@/types';
 
 export interface PropertyLite {
@@ -43,6 +44,10 @@ export function OwnerSessionProvider({
   children: React.ReactNode;
 }) {
   const storageKey = `${STORAGE_KEY}_${value.ownerId}`;
+  // Before any child effect fires an API call: this tab acts ONLY as this uid.
+  useLayoutEffect(() => {
+    setTabExpectedUid('owner', value.uid);
+  }, [value.uid]);
   const [properties, setProperties] = useState<PropertyLite[]>([]);
   const [selectedPropertyId, setSelectedPropertyIdState] = useState<string>(value.ownerId);
 

@@ -34,6 +34,7 @@ function SettingsPageInner() {
   const [pgName, setPgName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [pgAddress, setPgAddress] = useState('');
+  const [addressError, setAddressError] = useState('');
   const [upiId, setUpiId] = useState('');
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState('');
@@ -99,6 +100,15 @@ function SettingsPageInner() {
     }
     setPhoneError('');
 
+    // Never persist a placeholder address — it is printed on residents' HRA
+    // receipts and shown in the portal, so it must be the real one.
+    if (sanitizedPgAddress.length < 5) {
+      setAddressError('Enter your PG’s full address (at least 5 characters).');
+      toast.error('Please enter your PG’s full address');
+      return;
+    }
+    setAddressError('');
+
     const upiValidation = validateUpi(upiId);
     if (!upiValidation.valid) {
       toast.error(upiValidation.error || 'Invalid UPI ID format');
@@ -118,7 +128,7 @@ function SettingsPageInner() {
       await apiPut('/api/owners', {
         pgName: sanitizedPgName,
         name: sanitizedOwnerName,
-        address: sanitizedPgAddress || 'PG Address',
+        address: sanitizedPgAddress,
         upiId: upiValidation.formatted,
         phone: phoneValidation.cleaned,
         rentDueDay: Math.min(28, Math.max(1, Number(rentDueDay) || 5)),
@@ -225,7 +235,11 @@ function SettingsPageInner() {
             label="Complete Property Address"
             placeholder="e.g. #42, 5th Cross, Koramangala 4th Block, Bengaluru - 560034"
             value={pgAddress}
-            onChange={(e) => setPgAddress(e.target.value)}
+            onChange={(e) => {
+              setPgAddress(e.target.value);
+              if (addressError) setAddressError('');
+            }}
+            error={addressError}
             required
             disabled={saving}
           />

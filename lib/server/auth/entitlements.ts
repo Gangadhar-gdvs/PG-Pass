@@ -48,6 +48,18 @@ export async function getStaffPermissions(staffUid: string): Promise<StaffPermis
   return value;
 }
 
+/**
+ * Tenant photos (move-in/out, ID proof, agreement, payment proof) mirror the
+ * `movein_photos` read rule: `manage_tenants` or `manage_photos` may handle any
+ * of them; a rent collector (`collect_rent`) may handle PAYMENT PROOFS only —
+ * never ID proofs.
+ */
+export async function staffCanHandlePhoto(staffUid: string, photoType: string | undefined): Promise<boolean> {
+  const perms = await getStaffPermissions(staffUid);
+  if (perms.includes('manage_tenants') || perms.includes('manage_photos')) return true;
+  return photoType === 'payment_proof' && perms.includes('collect_rent');
+}
+
 export function invalidateStaffPermissions(staffUid: string) {
   staffPermCache.delete(staffUid);
 }

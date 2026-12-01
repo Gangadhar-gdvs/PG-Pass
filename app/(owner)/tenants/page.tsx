@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { apiDownloadUrl } from '@/lib/client/tabSession';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useTenants } from '@/hooks/useTenants';
 import { useBeds } from '@/hooks/useBeds';
@@ -25,7 +26,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SearchInput } from '@/components/ui/input';
 import { ListSkeleton, StatGridSkeleton } from '@/components/ui/skeletons';
-import { PageHeader, SectionCard, StatTile } from '@/components/ui/dashboard-kit';
+import { InfoBanner, PageHeader, SectionCard, StatTile } from '@/components/ui/dashboard-kit';
 import toast from 'react-hot-toast';
 import { copyText } from '@/lib/client/clipboard';
 
@@ -64,9 +65,14 @@ const moveInLabel = (t: Tenant) =>
     : '—';
 
 export default function TenantsPage() {
-  const { ownerId, properties, selectedPropertyId } = useOwnerSession();
+  const { ownerId, properties, selectedPropertyId, role } = useOwnerSession();
   const propertyFilter = properties.length > 1 ? selectedPropertyId : undefined;
   const { tenants, loading, error } = useTenants(ownerId, propertyFilter);
+  // CSV export is owner-only on the server (/api/reports/export).
+  const canExport = role !== 'staff';
+  // The live directory listener is capped at 100 residents (rules bound list
+  // queries); say so instead of implying "100 total".
+  const atListCap = tenants.length >= 100;
   const { beds } = useBeds(ownerId, propertyFilter);
 
   const [search, setSearch] = useState('');
@@ -126,7 +132,7 @@ export default function TenantsPage() {
     // Trigger a download from the server endpoint, which builds the CSV with
     // formula-injection protection (blueprint §14) — the old client CSV was unsafe.
     const a = document.createElement('a');
-    a.href = '/api/reports/export?type=residents';
+    a.href = apiDownloadUrl('/api/reports/export?type=residents', 'owner');
     a.download = '';
     document.body.appendChild(a);
     a.click();
@@ -232,14 +238,30 @@ export default function TenantsPage() {
         tint="violet"
         title="Resident"
         highlight="Directory"
-        subtitle={`Active leaseholders, private portal URLs, and deposit ledger (${tenants.length} total).`}
+        subtitle={
+          atListCap
+            ? 'Active leaseholders, private portal URLs, and deposit ledger (showing the first 100 residents).'
+            : `Active leaseholders, private portal URLs, and deposit ledger (${tenants.length} total).`
+        }
         actions={
-          <Button variant="outline" onClick={handleExportCsv}>
-            <Download className="h-4 w-4" />
-            Export CSV
-          </Button>
+          canExport ? (
+            <Button variant="outline" onClick={handleExportCsv}>
+              <Download className="h-4 w-4" />
+              Export CSV
+            </Button>
+          ) : undefined
         }
       />
+
+      {atListCap && !loading && (
+        <InfoBanner
+          tone="brand"
+          title="Showing the first 100 residents"
+          description={`Your PG has more residents than this list can show at once — search and totals cover these 100 only.${
+            canExport ? ' Use Export CSV for the full directory.' : ''
+          }`}
+        />
+      )}
 
       {/* Stat row — derived from the residents + beds already loaded */}
       {loading ? (

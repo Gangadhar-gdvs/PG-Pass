@@ -153,7 +153,7 @@ export function ServiceWorkerRegistrar() {
               toast.dismiss(t.id);
               applyUpdate();
             }}
-            className="shrink-0 rounded-full bg-brand px-3 py-1 text-[12px] font-bold text-white"
+            className="shrink-0 inline-flex min-h-11 items-center rounded-full bg-brand px-4 text-[12.5px] font-bold text-white"
           >
             Update
           </button>

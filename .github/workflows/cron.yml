@@ -9,22 +9,42 @@ on:
     # 03:00 IST = 21:30 UTC (Retention cleanup & orphans)
     - cron: '30 21 * * *'
   workflow_dispatch:
+    inputs:
+      job:
+        description: 'Which job to run'
+        required: true
+        default: 'metrics'
+        type: choice
+        options: [metrics, backup, cleanup]
 
+# Each schedule runs ONLY its own job. (Previously every trigger ran all three,
+# so the full-database backup ran 3x/day against the free-tier read quota.)
+# `curl -f` failures now fail the workflow run instead of being echoed away, so
+# a timed-out backup shows up red in Actions.
 jobs:
-  trigger-cron:
+  metrics:
+    if: github.event.schedule == '0 19 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'metrics')
     runs-on: ubuntu-latest
     steps:
       - name: Trigger Metrics Job
         run: |
-          curl -f -s -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/metrics" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" || echo "Metrics job completed or skipped"
+          curl -f -sS -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/metrics" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
+  backup:
+    if: github.event.schedule == '30 20 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'backup')
+    runs-on: ubuntu-latest
+    steps:
       - name: Trigger Backup Job
         run: |
-          curl -f -s -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/backup" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" || echo "Backup job completed or skipped"
+          curl -f -sS -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/backup" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
 
+  cleanup:
+    if: github.event.schedule == '30 21 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'cleanup')
+    runs-on: ubuntu-latest
+    steps:
       - name: Trigger Cleanup Job
         run: |
-          curl -f -s -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/cleanup" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" || echo "Cleanup job completed or skipped"
+          curl -f -sS -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/cleanup" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

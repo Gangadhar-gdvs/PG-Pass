@@ -82,6 +82,7 @@ export class ReportsService {
     let pending = 0;
     rentSnap.docs.forEach((d) => {
       const r = d.data() as RentRecord;
+      if (r.status === 'cancelled') return; // never owed
       const due = r.amountDuePaise ?? 0;
       const paid = r.amountPaidPaise ?? 0;
       collected += paid;

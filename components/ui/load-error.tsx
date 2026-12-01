@@ -50,21 +50,28 @@ export function LoadError({
 export function NoAccess({
   what = 'this section',
   permission,
+  featureDisabled = false,
+  isOwner = false,
 }: {
   what?: string;
   permission?: string;
+  /** The PGPass admin turned this feature off for the PG (server code FEATURE_DISABLED). */
+  featureDisabled?: boolean;
+  /** The viewer is the owner — staff-permission advice doesn't apply to them. */
+  isOwner?: boolean;
 }) {
+  const title = featureDisabled ? 'Turned off for your PG' : 'No access';
+  const description = featureDisabled
+    ? 'This feature is turned off for your PG — contact PGPass support to turn it on.'
+    : isOwner
+      ? `You can't open ${what} right now. Please contact PGPass support.`
+      : `You don't have permission to see ${what}. Ask the PG owner to grant${
+          permission ? ` the "${permission}"` : ''
+        } access.`;
   return (
     <div className="mx-auto max-w-xl py-6">
       <div className="app-card">
-        <EmptyState
-          icon3d="alert"
-          tint="amber"
-          title="No access"
-          description={`You don't have permission to see ${what}. Ask the PG owner to grant${
-            permission ? ` the "${permission}"` : ''
-          } access.`}
-        />
+        <EmptyState icon3d="alert" tint="amber" title={title} description={description} />
       </div>
     </div>
   );

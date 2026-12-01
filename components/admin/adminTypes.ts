@@ -1,5 +1,21 @@
 import type { LucideIcon } from 'lucide-react';
-import type { SuperAdminPgOverview } from '@/lib/server/services/adminOverview.service';
+import type {
+  SuperAdminPgOverview,
+  SuperAdminPlatformOverview,
+} from '@/lib/server/services/adminOverview.service';
+
+export type {
+  SuperAdminPgOverview,
+  AdminPgDetail,
+  AdminPgBed,
+  AdminPgResident,
+  AdminStaffSummary,
+} from '@/lib/server/services/adminOverview.service';
+export type {
+  AdminResidentRow,
+  AdminResidentsPage,
+  AdminResidentStatusFilter,
+} from '@/lib/server/services/adminResidents.service';
 
 /** A system/error log row returned by /api/admin/logs. */
 export interface SystemLog {
@@ -16,21 +32,31 @@ export interface SystemLog {
   userAgent?: string;
 }
 
-export type AdminTab = 'telemetry' | 'upgrades' | 'logs' | 'support' | 'admins';
+/** One admin console page (a real route under /admin). */
+export type AdminSection =
+  | 'overview'
+  | 'pgs'
+  | 'residents'
+  | 'upgrades'
+  | 'logs'
+  | 'support'
+  | 'admins';
 
-export interface PlatformStats {
-  allPgs: SuperAdminPgOverview[];
-  platformTotalPgs: number;
-  platformTotalBeds: number;
-  platformTotalResidents: number;
-  platformTotalVolume: number;
-  nextCursor?: string | null;
+/** /api/admin/overview response (one page of PGs + platform totals). */
+export type PlatformStats = SuperAdminPlatformOverview & { nextCursor?: string | null };
+
+/** The signed-in admin's own tier + permissions (/api/admin/me). */
+export interface AdminMe {
+  adminRole?: 'super' | 'staff';
+  permissions: string[];
 }
 
-/** One console section, as shown in the desktop pill tabs and the mobile bottom nav. */
-export interface AdminTabDef {
-  id: AdminTab;
-  /** Pill-tab label (md+). */
+/** One console section, as shown in the desktop sidebar and the mobile bottom nav. */
+export interface AdminNavDef {
+  id: AdminSection;
+  /** Path relative to the console root ('/', '/pgs', …) — pass through `adminHref`. */
+  path: string;
+  /** Sidebar label (md+). */
   label: string;
   /** Bottom-nav label (phones). */
   short: string;
@@ -51,3 +77,14 @@ export const BED_STATUS_STYLE: Record<string, { cls: string; dot: string; label:
 };
 
 export const fmtCount = (n?: number) => (n || 0).toLocaleString('en-IN');
+
+/** PG display name; onboarding-incomplete owners have no PG name yet. */
+export const pgTitle = (pg: { owner: { pgName?: string } }) => pg.owner.pgName?.trim() || 'Setup pending';
+
+/** Directory status for a PG: suspended wins over setup-pending. */
+export type PgDirectoryStatus = 'active' | 'setup' | 'suspended';
+export function pgStatusOf(pg: Pick<SuperAdminPgOverview, 'setupPending'> & { owner: { accountStatus?: string } }): PgDirectoryStatus {
+  if (pg.owner.accountStatus === 'suspended') return 'suspended';
+  if (pg.setupPending) return 'setup';
+  return 'active';
+}

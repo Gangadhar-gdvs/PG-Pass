@@ -1,6 +1,7 @@
 'use client';
 
 import { currentPeriodIST } from '@/lib/utils';
+import { apiDownloadUrl } from '@/lib/client/tabSession';
 import React, { useState } from 'react';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
@@ -128,6 +129,10 @@ export default function OwnerReportsPage() {
             <a
               key={e.label}
               href={e.href}
+              // Pin this tab's account (slot + uid) right before the download.
+              onClick={(ev) => {
+                ev.currentTarget.href = apiDownloadUrl(e.href, 'owner');
+              }}
               className={`tint-card tint-${e.tint} flex min-h-[64px] items-center gap-3 px-3.5 py-3 press lift`}
             >
               <span className="grid shrink-0 place-items-center">

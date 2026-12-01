@@ -13,8 +13,9 @@ import { refs } from '../data/fixtures';
 import { residentsService } from '@/lib/server/services/residents.service';
 import { maintenanceService } from '@/lib/server/services/maintenance.service';
 import { discoveryService } from '@/lib/server/services/discovery.service';
+import { joinRequestsService } from '@/lib/server/services/joinRequests.service';
 import { verifyPortalSession } from '@/lib/server/security/portalAuth';
-import { adminAuth } from '@/lib/server/firebase-admin';
+import { adminAuth, adminDb } from '@/lib/server/firebase-admin';
 import { PORTAL_PIN_MAX_ATTEMPTS } from '@/lib/constants/limits';
 
 const A = IDS.ownerA.uid;
@@ -91,25 +92,53 @@ describe('Discovery — public search + join request', () => {
     expect(results.length).toBeGreaterThan(0);
   });
 
-  it('resident requests to join a listed PG, then the owner approves it', async () => {
-    const req = await discoveryService.requestJoin({
-      propertyId: A, // primary property id == owner uid
-      residentId: 'mock-resident-new',
-      residentName: 'Fresh Resident',
-      residentPhone: '9000000900',
+  it('join lifecycle: request → accept → talk → confirm a room → linked stay', async () => {
+    const uid = 'mock-joiner';
+    const B = IDS.ownerB.uid;
+    await adminDb.doc(`residents/${uid}`).set({ id: uid, name: 'Joiner', phone: '9000000901' });
+    const bedId = `${A}_901_901-A`;
+    await adminDb.doc(`beds/${bedId}`).set({
+      id: bedId, ownerId: A, propertyId: A, roomNumber: '901', bedLabel: '901-A',
+      rentAmountPaise: 700000, monthlyRent: 7000, status: 'vacant', tenantId: null, deletedAt: null,
     });
-    expect(req.ownerId).toBe(A);
 
-    const pending = await discoveryService.listForOwner(A);
-    expect(pending.some((r) => r.id === req.id)).toBe(true);
+    const { id } = await joinRequestsService.request({ propertyId: A, residentUid: uid, message: 'Need a 2-sharing room' });
+    // One open request per PG.
+    await expectStatus(() => joinRequestsService.request({ propertyId: A, residentUid: uid }), 409);
+    expect((await joinRequestsService.listForOwner(A, 'pending')).some((r) => r.id === id)).toBe(true);
 
-    await discoveryService.review(req.id, A, 'approved', A);
+    // Messages open only after the owner accepts.
+    await expectStatus(() => joinRequestsService.postMessage(id, { kind: 'resident', uid }, 'hi'), 409);
+    await joinRequestsService.accept(A, id, A);
+    await joinRequestsService.postMessage(id, { kind: 'resident', uid }, 'Is 901-A free from the 1st?');
+    await joinRequestsService.postMessage(id, { kind: 'owner', ownerId: A, uid: A }, 'Yes — confirming it.');
+    const thread = await joinRequestsService.listMessages(id, { kind: 'resident', uid });
+    expect(thread.messages.map((m) => m.from)).toEqual(['resident', 'owner']);
+
+    // Isolation: owner B and another resident see nothing (404, never 403).
+    await expectStatus(() => joinRequestsService.accept(B, id, B), 404);
+    await expectStatus(() => joinRequestsService.listMessages(id, { kind: 'owner', ownerId: B, uid: B }), 404);
+    await expectStatus(() => joinRequestsService.listMessages(id, { kind: 'resident', uid: 'someone-else' }), 404);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const { tenant } = await joinRequestsService.confirmRoom(A, id, {
+      bedId, name: 'Joiner', phone: '9000000901', idProofType: 'aadhaar',
+      securityDepositPaise: 0, depositPaidPaise: 0, moveInDate: today,
+    });
+    expect(tenant.residentUid).toBe(uid);
+    // Linked by ACCOUNT — visible to the resident without any phone verification.
+    expect((await residentsService.myTenancies(uid)).some((t) => t.id === tenant.id)).toBe(true);
+    // Completed: a second confirm can't create another stay.
+    await expectStatus(
+      () => joinRequestsService.confirmRoom(A, id, {
+        bedId, name: 'Joiner', phone: '9000000901', idProofType: 'aadhaar',
+        securityDepositPaise: 0, depositPaidPaise: 0, moveInDate: today,
+      }),
+      409
+    );
   });
 
-  it("owner A cannot review a join request that isn't theirs (403)", async () => {
-    await expectStatus(
-      () => discoveryService.review('nonexistent-or-other', A, 'approved', A),
-      404
-    );
+  it("owner A cannot act on a join request that isn't theirs (404)", async () => {
+    await expectStatus(() => joinRequestsService.accept(A, 'nonexistent-or-other', A), 404);
   });
 });

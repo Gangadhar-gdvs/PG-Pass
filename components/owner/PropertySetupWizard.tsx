@@ -47,7 +47,8 @@ import {
   FoodPlan,
   FoodCuisine,
 } from '@/lib/constants/amenities';
-import { Owner } from '@/types';
+import { Bed, Owner } from '@/types';
+import { nextFreeRoomNumber } from '@/components/owner/beds/bedStatus';
 import { formatCurrency, errorMessage, normalizePhone } from '@/lib/utils';
 import { apiPost, apiPut } from '@/lib/client/api';
 import { validateUpi, sanitizeText } from '@/lib/security';
@@ -108,9 +109,38 @@ const FOOD_LOOK: Record<string, { glyph: LucideIcon; tint: Tint }> = {
 
 interface PropertySetupWizardProps {
   initialOwnerPhone: string;
+  /**
+   * Set when the PG profile already exists → ADD mode: only the room steps are
+   * shown, the profile is never re-saved (PUT /api/owners is first-time
+   * onboarding only), and new beds go to the selected property. Staff with
+   * Manage beds can use add mode.
+   */
   existingOwner?: Owner | null;
+  /** Add mode: live beds of the selected property, so new rooms get free numbers. */
+  existingBeds?: Bed[];
   onCancel?: () => void;
   onComplete: (ownerData: Owner) => void;
+}
+
+const SHARING_KEYS: SharingType[] = ['1', '2', '3', '4', '5', '6'];
+const EMPTY_ROOM_COUNTS: Record<SharingType, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0 };
+
+/** Add mode: start from the formats / rents / floors the PG already has (the owner's own values). */
+function seedFromExistingBeds(beds: Bed[]) {
+  const formats = { '1': false, '2': false, '3': false, '4': false, '5': false, '6': false } as Record<SharingType, boolean>;
+  const rents = { '1': '', '2': '', '3': '', '4': '', '5': '', '6': '' } as Record<SharingType, number | ''>;
+  for (const b of beds) {
+    if (!b.sharingType) continue;
+    formats[b.sharingType] = true;
+    if (b.acType !== 'ac' && rents[b.sharingType] === '' && b.monthlyRent > 0) rents[b.sharingType] = b.monthlyRent;
+  }
+  const floorCount = Math.min(15, Math.max(1, ...beds.map((b) => b.floor || 1)));
+  const floors: FloorPlan[] = Array.from({ length: floorCount }, (_, i) => {
+    const onFloor = beds.filter((b) => (b.floor || 1) === i + 1);
+    const acBeds = onFloor.filter((b) => b.acType === 'ac').length;
+    return { floorNumber: i + 1, isAcFloor: onFloor.length > 0 && acBeds * 2 > onFloor.length, roomCounts: { ...EMPTY_ROOM_COUNTS } };
+  });
+  return { formats, rents, floors, floorCount, anyFormat: SHARING_KEYS.some((k) => formats[k]) };
 }
 
 interface FloorPlan {
@@ -122,9 +152,13 @@ interface FloorPlan {
 export function PropertySetupWizard({
   initialOwnerPhone,
   existingOwner,
+  existingBeds,
   onCancel,
   onComplete,
 }: PropertySetupWizardProps) {
+  // ADD mode = the PG profile exists: room steps only, no profile write.
+  const addMode = Boolean(existingOwner);
+  const [seed] = useState(() => (addMode ? seedFromExistingBeds(existingBeds ?? []) : null));
   const { ownerId, properties, selectedPropertyId } = useOwnerSession();
   // When setting up a NON-primary property, tag the new beds with its id so they
   // are scoped correctly. For the primary (or single-property owners), leave it
@@ -133,7 +167,10 @@ export function PropertySetupWizard({
     properties.length > 1 && selectedPropertyId !== ownerId ? selectedPropertyId : undefined;
 
   // Step navigation (1: Info, 2: Amenities, 3: Sharing Formats & Pricing, 4: Floor Distribution)
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(addMode ? 3 : 1);
+  // Add mode shows only steps 3–4, numbered 1–2.
+  const visibleSteps = addMode ? WIZARD_STEPS.filter((s) => s.n >= 3) : WIZARD_STEPS;
+  const stepOffset = addMode ? 2 : 0;
   const [submitting, setSubmitting] = useState(false);
 
   // Step 1: Property Identity
@@ -145,6 +182,7 @@ export function PropertySetupWizard({
     normalizePhone(existingOwner?.phone) || normalizePhone(initialOwnerPhone)
   );
   const [pgAddress, setPgAddress] = useState(existingOwner?.pgAddress || existingOwner?.address || '');
+  const [addressError, setAddressError] = useState('');
   const [upiId, setUpiId] = useState(existingOwner?.upiId || '');
   const [pgCategory, setPgCategory] = useState<PgCategory>(existingOwner?.pgCategory || 'coliving');
   const [foodPlan, setFoodPlan] = useState<FoodPlan>(existingOwner?.foodPlan || '3_meals');
@@ -168,26 +206,18 @@ export function PropertySetupWizard({
   );
 
   // Step 3: Sharing Formats, Custom Pricing & Room Amenities
-  const [enabledFormats, setEnabledFormats] = useState<Record<SharingType, boolean>>({
-    '1': true,
-    '2': true,
-    '3': true,
-    '4': false,
-    '5': false,
-    '6': false,
-  });
+  const [enabledFormats, setEnabledFormats] = useState<Record<SharingType, boolean>>(() =>
+    seed?.anyFormat
+      ? seed.formats
+      : { '1': true, '2': true, '3': true, '4': false, '5': false, '6': false }
+  );
 
   // No default prices — the owner enters their own rent per sharing type. Empty
   // string means "not yet entered"; inputs show a placeholder, never a value the
   // owner didn't choose.
-  const [rents, setRents] = useState<Record<SharingType, number | ''>>({
-    '1': '',
-    '2': '',
-    '3': '',
-    '4': '',
-    '5': '',
-    '6': '',
-  });
+  const [rents, setRents] = useState<Record<SharingType, number | ''>>(() =>
+    seed ? seed.rents : { '1': '', '2': '', '3': '', '4': '', '5': '', '6': '' }
+  );
 
   const [acSurcharge, setAcSurcharge] = useState<number | ''>('');
 
@@ -199,8 +229,9 @@ export function PropertySetupWizard({
   ]);
 
   // Step 4: Floor-by-Floor Distribution
-  const [totalFloorsCount, setTotalFloorsCount] = useState<number>(2);
-  const [floors, setFloors] = useState<FloorPlan[]>([
+  // Add mode starts every existing floor at 0 NEW rooms.
+  const [totalFloorsCount, setTotalFloorsCount] = useState<number>(() => seed?.floorCount ?? 2);
+  const [floors, setFloors] = useState<FloorPlan[]>(() => seed?.floors ?? [
     {
       floorNumber: 1,
       isAcFloor: false,
@@ -312,6 +343,15 @@ export function PropertySetupWizard({
       return false;
     }
 
+    // The address is printed on residents' HRA receipts — never substitute a
+    // placeholder for a real one.
+    if (sanitizeText(pgAddress, 200).length < 5) {
+      setAddressError('Enter your PG’s full address (at least 5 characters).');
+      toast.error('Please enter your PG’s full address');
+      return false;
+    }
+    setAddressError('');
+
     const upiRes = validateUpi(upiId);
     if (!upiRes.valid) {
       toast.error(upiRes.error || 'Please enter a valid UPI ID (e.g. name@bank)');
@@ -344,24 +384,37 @@ export function PropertySetupWizard({
 
     setSubmitting(true);
     try {
-      const cleanPg = sanitizeText(pgName, 80);
-      const cleanOwner = sanitizeText(ownerName, 60);
-      const cleanAddress = sanitizeText(pgAddress, 200) || 'Prime Location';
-
-      // 1. Create Owner Profile
-      const updatedOwner = await apiPut<Owner>('/api/owners', {
-        name: cleanOwner,
-        phone: ownerPhone,
-        pgName: cleanPg,
-        address: cleanAddress,
-        upiId: upiId.trim().toLowerCase(),
-        pgCategory,
-        foodPlan,
-        foodCuisine: foodPlan !== 'no_food' ? foodCuisine : undefined,
-        noticePeriodDays,
-        pgAmenities: selectedPgAmenities,
-        totalFloors: totalFloorsCount,
-      });
+      // 1. First-time onboarding only: create the owner profile. In ADD mode the
+      //    profile is never re-saved — re-sending step 1 would overwrite the
+      //    primary PG's name / address / UPI name and totalFloors (and staff
+      //    can't write it at all).
+      let profile: Owner;
+      if (addMode && existingOwner) {
+        profile = existingOwner;
+      } else {
+        const cleanPg = sanitizeText(pgName, 80);
+        const cleanOwner = sanitizeText(ownerName, 60);
+        const cleanAddress = sanitizeText(pgAddress, 200);
+        if (cleanAddress.length < 5) {
+          setAddressError('Enter your PG’s full address (at least 5 characters).');
+          toast.error('Please enter your PG’s full address');
+          setSubmitting(false);
+          return;
+        }
+        profile = await apiPut<Owner>('/api/owners', {
+          name: cleanOwner,
+          phone: ownerPhone,
+          pgName: cleanPg,
+          address: cleanAddress,
+          upiId: upiId.trim().toLowerCase(),
+          pgCategory,
+          foodPlan,
+          foodCuisine: foodPlan !== 'no_food' ? foodCuisine : undefined,
+          noticePeriodDays,
+          pgAmenities: selectedPgAmenities,
+          totalFloors: totalFloorsCount,
+        });
+      }
 
       // 2. Build Bed Objects List
       const generatedBeds: Array<{
@@ -374,12 +427,14 @@ export function PropertySetupWizard({
         roomAmenities: string[];
       }> = [];
 
+      // Room numbers already in use (add mode) are skipped, so new rooms are
+      // really added instead of colliding with — and being kept as — old ones.
+      const takenRooms = new Set((existingBeds ?? []).filter((b) => !b.deletedAt).map((b) => b.roomNumber));
       floors.forEach((fl) => {
-        let roomCounter = 1;
         activeFormatsList.forEach((fmt) => {
           const roomCount = fl.roomCounts[fmt.sharing] || 0;
           for (let r = 0; r < roomCount; r++) {
-            const roomNum = `${fl.floorNumber}${String(roomCounter).padStart(2, '0')}`;
+            const roomNum = nextFreeRoomNumber(fl.floorNumber, takenRooms);
             const baseRent = Number(rents[fmt.sharing]) || 0;
             const finalRent = fl.isAcFloor ? baseRent + (Number(acSurcharge) || 0) : baseRent;
             const acType: 'ac' | 'non-ac' = fl.isAcFloor ? 'ac' : 'non-ac';
@@ -396,19 +451,28 @@ export function PropertySetupWizard({
                 roomAmenities: selectedRoomAmenities,
               });
             }
-            roomCounter++;
           }
         });
       });
 
-      // 3. Batch Create Beds
-      await apiPost('/api/beds/batch', {
+      // 3. Batch Create Beds. The server only creates NEW beds — existing ones
+      // (e.g. occupied rooms when re-opened to add a room) are kept untouched —
+      // so report its numbers, not the size of the generated list.
+      const result = await apiPost<{ count?: number; kept?: number }>('/api/beds/batch', {
         beds: generatedBeds,
         ...(targetPropertyId ? { propertyId: targetPropertyId } : {}),
       });
-
-      toast.success(`Generated ${generatedBeds.length} beds across ${floors.length} floors!`);
-      onComplete(updatedOwner);
+      const added = result?.count ?? generatedBeds.length;
+      const kept = result?.kept ?? 0;
+      if (added === 0 && kept > 0) {
+        toast(`No new beds added — all ${kept} already existed and were kept as they are.`);
+      } else {
+        toast.success(
+          `Added ${added} bed${added === 1 ? '' : 's'}` +
+            (kept > 0 ? ` · ${kept} already existed and were kept` : '')
+        );
+      }
+      onComplete(profile);
     } catch (err: unknown) {
       console.error(err);
       toast.error(errorMessage(err, 'Setup encountered an error'));
@@ -426,7 +490,7 @@ export function PropertySetupWizard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[image:var(--grad-brand)] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-[var(--shadow-brand)]">
               <Sparkles className="h-4 w-4" />
-              Step {step} of 4
+              Step {step - stepOffset} of {visibleSteps.length}
             </span>
             {/* Re-configuration (adding rooms later) can be abandoned; first-run
                 onboarding has no onCancel because there is nothing to go back to. */}
@@ -438,15 +502,25 @@ export function PropertySetupWizard({
                 className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white bg-white/85 px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 disabled:opacity-50 press"
               >
                 <X className="h-4 w-4" />
-                Cancel setup
+                {addMode ? 'Cancel' : 'Cancel setup'}
               </button>
             )}
           </div>
           <h1 className="mt-3 text-[24px] font-extrabold leading-[1.1] tracking-[-0.03em] text-ink min-[380px]:text-[26px] sm:text-[34px]">
-            PG Property <span className="text-gradient swoosh">Setup Wizard</span>
+            {addMode ? (
+              <>
+                Add <span className="text-gradient swoosh">Rooms &amp; Beds</span>
+              </>
+            ) : (
+              <>
+                PG Property <span className="text-gradient swoosh">Setup Wizard</span>
+              </>
+            )}
           </h1>
           <p className="mt-3.5 max-w-md text-[13px] font-medium leading-relaxed text-ink-2 sm:text-[15px]">
-            Configure your room sharing formats, pricing, building facilities, and inventory.
+            {addMode
+              ? 'Pick sharing formats and rents, then choose how many new rooms to add on each floor. Rooms you already have stay as they are.'
+              : 'Configure your room sharing formats, pricing, building facilities, and inventory.'}
           </p>
         </div>
         <div className="pointer-events-none relative w-[36%] max-w-[190px] shrink-0 sm:w-[30%]">
@@ -457,7 +531,7 @@ export function PropertySetupWizard({
       {/* ---------------- Step indicator ---------------- */}
       <nav aria-label="Setup progress" className="app-card px-2 py-4 sm:px-6">
         <ol className="flex items-start">
-          {WIZARD_STEPS.map((s, i) => {
+          {visibleSteps.map((s, i) => {
             const done = s.n < step;
             const active = s.n === step;
             return (
@@ -481,7 +555,7 @@ export function PropertySetupWizard({
                       : 'border border-line-strong bg-white text-muted'
                   } ${active ? 'ring-4 ring-brand-100' : ''}`}
                 >
-                  {done ? <Check className="h-4 w-4" strokeWidth={3} /> : s.n}
+                  {done ? <Check className="h-4 w-4" strokeWidth={3} /> : s.n - stepOffset}
                 </span>
                 <span
                   className={`mt-2 px-0.5 text-[11.5px] font-bold leading-tight sm:text-[12.5px] ${
@@ -532,7 +606,11 @@ export function PropertySetupWizard({
                 label="Complete Property Address & Locality"
                 placeholder="House/plot no., street, area, city, PIN code"
                 value={pgAddress}
-                onChange={(e) => setPgAddress(e.target.value)}
+                onChange={(e) => {
+                  setPgAddress(e.target.value);
+                  if (addressError) setAddressError('');
+                }}
+                error={addressError}
                 leading={<MapPin />}
               />
 
@@ -835,10 +913,16 @@ export function PropertySetupWizard({
           </StepCard>
 
           <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
-            <Button variant="outline" onClick={() => setStep(2)} className="w-full sm:w-auto">
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
+            {addMode ? (
+              <Button variant="outline" onClick={onCancel} disabled={!onCancel} className="w-full sm:w-auto">
+                Cancel
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={() => setStep(2)} className="w-full sm:w-auto">
+                <ArrowLeft className="h-4 w-4" />
+                Back
+              </Button>
+            )}
             <Button
               variant="solid"
               onClick={() => {
@@ -857,7 +941,7 @@ export function PropertySetupWizard({
               }}
               className="w-full sm:w-auto"
             >
-              Next: Floor Layout Matrix
+              {addMode ? 'Next: New Rooms per Floor' : 'Next: Floor Layout Matrix'}
               <ArrowRight className="h-4 w-4" />
             </Button>
           </div>
@@ -870,8 +954,12 @@ export function PropertySetupWizard({
           <StepCard
             icon="building"
             tint="violet"
-            title="Floor-by-Floor Inventory Matrix"
-            subtitle="Set how many rooms of each format exist on each floor of your building."
+            title={addMode ? 'New Rooms per Floor' : 'Floor-by-Floor Inventory Matrix'}
+            subtitle={
+              addMode
+                ? 'Choose how many NEW rooms of each format to add on each floor. They get the next free room numbers; existing rooms are not changed.'
+                : 'Set how many rooms of each format exist on each floor of your building.'
+            }
             action={
               <div className="flex items-center justify-between gap-3 rounded-full bg-lilac p-1 pl-4 ring-1 ring-line">
                 <span className="text-[13px] font-semibold text-ink-2">Total Floors</span>
@@ -977,11 +1065,11 @@ export function PropertySetupWizard({
             <div className="well mt-4 space-y-2.5 p-2.5 sm:p-3.5">
               <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <StatTile icon="building" tint="violet" label="Floors" value={totalFloorsCount} />
-                <StatTile icon="house" tint="indigo" label="Total Rooms" value={totalCalculations.totalRooms} />
+                <StatTile icon="house" tint="indigo" label={addMode ? 'New Rooms' : 'Total Rooms'} value={totalCalculations.totalRooms} />
                 <StatTile
                   icon="bed"
                   tint="sky"
-                  label="Total Beds"
+                  label={addMode ? 'New Beds' : 'Total Beds'}
                   value={
                     <>
                       {totalCalculations.totalBeds}
@@ -993,7 +1081,7 @@ export function PropertySetupWizard({
               <div className="tint-card tint-mint flex items-center gap-3 px-3 py-3 sm:px-4">
                 <Icon3D name="rupee" size={36} />
                 <span className="min-w-0 flex-1 text-[13px] font-semibold leading-tight text-ink-2">
-                  Full Monthly Revenue Potential
+                  {addMode ? 'Added Monthly Revenue Potential' : 'Full Monthly Revenue Potential'}
                 </span>
                 <span className="shrink-0 text-[16px] font-extrabold font-mono-numbers text-success-ink sm:text-lg">
                   {formatCurrency(totalCalculations.totalMonthlyPotential)}/mo
@@ -1014,7 +1102,11 @@ export function PropertySetupWizard({
               className="w-full sm:w-auto"
             >
               {!submitting && <CheckCircle2 className="h-4 w-4" />}
-              <span>Create & Generate {totalCalculations.totalBeds} Units</span>
+              <span>
+                {addMode
+                  ? `Add ${totalCalculations.totalBeds} ${totalCalculations.totalBeds === 1 ? 'Bed' : 'Beds'}`
+                  : `Create & Generate ${totalCalculations.totalBeds} Units`}
+              </span>
             </Button>
           </div>
         </div>

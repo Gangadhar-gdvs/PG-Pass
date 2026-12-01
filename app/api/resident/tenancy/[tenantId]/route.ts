@@ -3,6 +3,8 @@ import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { adminDb } from '@/lib/server/firebase-admin';
 import { residentsService } from '@/lib/server/services/residents.service';
+import { orderBillsForPortal } from '@/lib/rentEligibility';
+import { getCurrentPeriod } from '@/lib/utils';
 
 /**
  * Full history for one of the resident's tenancies: rent records (all periods),
@@ -80,9 +82,52 @@ export const GET = withErrorHandler(
           depositPaidPaise: tenant.depositPaidPaise,
         },
         staff,
-        rentHistory: rentSnap.docs.map((d) => ({ ...d.data(), id: d.id })),
-        deposits: depositSnap.docs.map((d) => ({ ...d.data(), id: d.id })),
-        tickets: ticketSnap.docs.map((d) => ({ ...d.data(), id: d.id })),
+        // Explicit DTOs (AGENTS §5): no confirmedBy/recordedBy uids, no internal
+        // line-item tags, no UTR claim internals.
+        // rentHistory[0] drives the page's "this month" card — put the bill
+        // that matters now first (arrears, else this month; never a pre-bill).
+        rentHistory: orderBillsForPortal(rentSnap.docs.map((d) => {
+          const r = d.data();
+          return {
+            id: d.id,
+            period: r.period,
+            status: r.status,
+            amountDuePaise: r.amountDuePaise ?? 0,
+            amountPaidPaise: r.amountPaidPaise ?? 0,
+            dueDate: r.dueDate,
+            paidDate: r.paidDate,
+            receiptNumber: r.receiptNumber,
+            lineItems: Array.isArray(r.lineItems)
+              ? r.lineItems.map((li: { label?: string; amountPaise?: number }) => ({
+                  label: li.label,
+                  amountPaise: li.amountPaise,
+                }))
+              : [],
+          };
+        }), getCurrentPeriod()),
+        deposits: depositSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            type: x.type,
+            amountPaise: x.amountPaise,
+            reason: x.reason,
+            refundStatus: x.refundStatus,
+            createdAt: x.createdAt ?? null,
+          };
+        }),
+        tickets: ticketSnap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            category: x.category,
+            description: x.description,
+            status: x.status,
+            resolutionNote: x.resolutionNote,
+            createdAt: x.createdAt ?? null,
+            updatedAt: x.updatedAt ?? null,
+          };
+        }),
       });
     },
     { roles: ['resident'] }

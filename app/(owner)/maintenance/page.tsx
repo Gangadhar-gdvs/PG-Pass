@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPatch } from '@/lib/client/api';
-import { LoadError } from '@/components/ui/load-error';
+import { LoadError, NoAccess } from '@/components/ui/load-error';
 import { formatDateIN, tsToDate, errorMessage } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -78,13 +78,13 @@ function TicketProgress({ status }: { status: MaintenanceStatus }) {
 }
 
 export default function MaintenancePage() {
-  const { ownerId } = useOwnerSession();
+  const { ownerId, role } = useOwnerSession();
   const [filter, setFilter] = useState<'all' | MaintenanceStatus>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Loads (re-running on filter change) through the shared hook so a failed load
   // shows an error + Retry instead of a silently-empty ticket list.
-  const { data, loading, error, reload } = useAsyncData(
+  const { data, loading, error, denied, deniedCode, reload } = useAsyncData(
     () => {
       const qs = filter === 'all' ? '' : `?status=${filter}`;
       return fetchJson<{ tickets?: MaintenanceTicket[] }>(`/api/maintenance${qs}`);
@@ -126,7 +126,14 @@ export default function MaintenancePage() {
         subtitle={`Issues raised by your residents${openCount > 0 ? ` · ${openCount} open` : ''}.`}
       />
 
-      {error ? (
+      {denied ? (
+        <NoAccess
+          what="maintenance tickets"
+          permission="Maintenance"
+          featureDisabled={deniedCode === 'FEATURE_DISABLED'}
+          isOwner={role !== 'staff'}
+        />
+      ) : error ? (
         <LoadError message={error} onRetry={reload} />
       ) : (
         <>

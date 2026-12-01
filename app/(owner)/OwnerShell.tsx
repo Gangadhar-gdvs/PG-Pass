@@ -16,7 +16,7 @@ import type { PanelSlot } from '@/lib/constants/limits';
 import { useSessionExpiryRedirect } from '@/hooks/useSessionExpiryRedirect';
 import { OwnerSessionProvider, OwnerSession } from '@/hooks/useOwner';
 import {
-  LayoutDashboard,
+  House,
   Users,
   Settings,
   LogOut,
@@ -26,6 +26,8 @@ import {
   Wrench,
   Wallet,
   BedDouble,
+  Luggage,
+  UserPlus,
   LifeBuoy,
   Megaphone,
   ClipboardList,
@@ -49,9 +51,11 @@ import { Logo, LogoMark } from '@/components/brand/Logo';
 import { canAccessPage } from '@/lib/constants/navAccess';
 
 const navLinks: TabItem[] = [
-  { href: '/dashboard', label: 'Bed Inventory', icon: LayoutDashboard, icon3d: 'bed', tint: 'sky' },
+  { href: '/dashboard', label: 'Home', icon: House, icon3d: 'house', tint: 'violet' },
+  { href: '/beds', label: 'Rooms & Beds', icon: BedDouble, icon3d: 'bed', tint: 'sky' },
   { href: '/tenants', label: 'Residents', icon: Users, icon3d: 'users', tint: 'violet' },
-  { href: '/guests', label: 'Guests', icon: BedDouble, icon3d: 'bed-teal', tint: 'mint' },
+  { href: '/requests', label: 'Join Requests', icon: UserPlus, icon3d: 'user-add', tint: 'indigo' },
+  { href: '/guests', label: 'Guests', icon: Luggage, icon3d: 'bed-teal', tint: 'mint' },
   { href: '/analytics', label: 'Analytics', icon: BarChart3, icon3d: 'chart', tint: 'violet' },
   { href: '/reports', label: 'Reports', icon: FileText, icon3d: 'report', tint: 'indigo' },
   { href: '/expenses', label: 'Expenses', icon: Wallet, icon3d: 'wallet-orange', tint: 'peach' },
@@ -68,6 +72,17 @@ const navLinks: TabItem[] = [
 ];
 
 const byHref = (href: string) => navLinks.find((l) => l.href === href)!;
+
+/**
+ * Phone bottom bar: Home · Beds · (+) · Residents · More. Analytics ("Stats")
+ * moved into More to make room for Rooms & Beds. Short labels fit 320px.
+ */
+const bottomTabs: TabItem[] = [
+  { ...byHref('/dashboard'), label: 'Home' },
+  { ...byHref('/beds'), label: 'Beds' },
+  { ...byHref('/tenants'), label: 'Residents' },
+];
+const bottomTabHrefs = bottomTabs.map((t) => t.href);
 
 
 export function OwnerShell({
@@ -133,12 +148,19 @@ export function OwnerShell({
   // is no hydration mismatch.
   const [collapsed, setCollapsed] = React.useState(false);
   React.useEffect(() => {
-    try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCollapsed(localStorage.getItem('pgpass_sidebar_collapsed') === '1');
-    } catch {
-      /* ignore */
-    }
+    // Deferred to a microtask: no synchronous setState in the effect body (AGENTS §10).
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        setCollapsed(localStorage.getItem('pgpass_sidebar_collapsed') === '1');
+      } catch {
+        /* ignore */
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
   const toggleCollapsed = React.useCallback(() => {
     setCollapsed((prev) => {
@@ -308,18 +330,14 @@ export function OwnerShell({
           </div>
         </PageHeaderProvider>
 
-        {/* Bottom navigation — Home · Residents · (+) · Stats · More, like the refs. */}
+        {/* Bottom navigation — Home · Beds · (+) · Residents · More. */}
         <BottomTabBar
-          primary={visibleFor([
-            { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
-            { href: '/tenants', label: 'Residents', icon: Users },
-            { href: '/analytics', label: 'Stats', icon: BarChart3 },
-          ])}
+          primary={visibleFor(bottomTabs)}
           center={{
             label: 'Quick Actions',
             icon: Plus,
             items: visibleFor([
-              { ...byHref('/dashboard'), label: 'Beds & Rent', icon3d: 'bed', tint: 'sky' },
+              byHref('/beds'),
               { ...byHref('/maintenance'), icon3d: 'wrench-orange', tint: 'peach' },
               { ...byHref('/expenses'), icon3d: 'wallet', tint: 'violet' },
               { ...byHref('/notices'), icon3d: 'bell', tint: 'peach' },
@@ -327,9 +345,7 @@ export function OwnerShell({
               { ...byHref('/visitors'), icon3d: 'user-add', tint: 'sky' },
             ]),
           }}
-          more={visibleFor(
-            navLinks.filter((l) => !['/dashboard', '/tenants', '/analytics'].includes(l.href))
-          )}
+          more={visibleFor(navLinks.filter((l) => !bottomTabHrefs.includes(l.href)))}
           footer={
             <div className="grid grid-cols-2 gap-2.5">
               <Link

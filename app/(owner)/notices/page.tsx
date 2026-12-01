@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost, apiDelete } from '@/lib/client/api';
@@ -20,6 +21,7 @@ import toast from 'react-hot-toast';
 
 export default function OwnerNoticesPage() {
   const { ownerId } = useOwnerSession();
+  const [askConfirm, confirmDialog] = useConfirm();
   const [showForm, setShowForm] = useState(false);
 
   // form
@@ -65,13 +67,24 @@ export default function OwnerNoticesPage() {
     }
   };
 
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const remove = async (id: string) => {
+    if (removingId) return; // one delete at a time — no double-tap double DELETE
+    const ok = await askConfirm({
+      title: 'Delete this notice?',
+      message: 'Residents and staff will no longer see it. This cannot be undone.',
+      confirmLabel: 'Delete notice',
+    });
+    if (!ok) return;
+    setRemovingId(id);
     try {
       await apiDelete(`/api/notices/${id}`);
       toast.success('Notice removed');
       setRemoved((prev) => new Set(prev).add(id));
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'Could not remove notice'));
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -84,6 +97,7 @@ export default function OwnerNoticesPage() {
 
   return (
     <div className="space-y-5 text-left">
+      {confirmDialog}
       <PageHeader
         icon="megaphone"
         tint="violet"
@@ -196,6 +210,7 @@ export default function OwnerNoticesPage() {
                       <button
                         type="button"
                         onClick={() => remove(n.id)}
+                        disabled={removingId === n.id}
                         className="-mr-1.5 -mt-1.5 inline-grid h-11 w-11 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-danger-bg hover:text-danger press"
                         aria-label="Delete notice"
                       >

@@ -3,6 +3,7 @@ import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { withCronAuth } from '@/lib/server/api/withCronAuth';
 import { adminDb } from '@/lib/server/firebase-admin';
 import { Timestamp, Query } from 'firebase-admin/firestore';
+import { RETENTION_TENANT_DAYS } from '@/lib/constants/limits';
 
 /**
  * Delete every doc matching `query`, in batched pages, until drained or a hard
@@ -31,9 +32,12 @@ export const POST = withErrorHandler(
     const now = Date.now();
     const daysAgo = (d: number) => Timestamp.fromDate(new Date(now - d * 24 * 60 * 60 * 1000));
 
-    // 1. Soft-deleted tenants older than 7 days.
+    // 1. Soft-deleted residents past the documented retention period
+    //    (docs/data-inventory.md: kept 365 days for tax/accounting). Purging
+    //    after the 7-day undo window destroyed tenancy history and orphaned
+    //    their rent records (AGENTS §6).
     const purgedTenants = await purgeQuery(
-      adminDb.collection('tenants').where('deletedAt', '<=', daysAgo(7))
+      adminDb.collection('tenants').where('deletedAt', '<=', daysAgo(RETENTION_TENANT_DAYS))
     );
 
     // 2. Portal tokens 30+ days past expiry.

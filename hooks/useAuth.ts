@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { getPanelAuth } from '@/lib/firebase';
+import { getPanelAuth, clearPanelFirestoreCache } from '@/lib/firebase';
 import { clearLocalData } from '@/lib/client/localData';
 import {
   clearTabSlot,
@@ -125,6 +125,8 @@ export function useAuth(options: UseAuthOptions = 'owner') {
     }
     // Wipe only this account/slot's client storage so other signed-in accounts stay intact.
     clearLocalData(panel, { slot: activeSlot, ownerId: uid });
+    // …including its on-disk Firestore cache (best-effort, time-boxed).
+    await clearPanelFirestoreCache(panel, activeSlot);
     clearTabSlot(panel);
     setUser(null);
   };

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { connectOwnerGmail } from '@/lib/server/services/gmail.service';
 import { constantTimeEqual } from '@/lib/server/security/tokens';
+import { verifySignedValue } from '@/lib/server/security/secrets';
 import { env } from '@/lib/env';
 
 // Google redirects the OWNER'S browser here after consent. We verify the `state`
@@ -31,7 +32,15 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   if (!code || !state || !cookieState || !constantTimeEqual(state, cookieState)) {
     return back(appUrl, false, 'invalid_state');
   }
-  const ownerId = cookieState.split(':')[0];
+  // The state is HMAC-signed in /connect: only a value we issued is accepted,
+  // so the owner uid inside it can't be forged.
+  let verified: string | null = null;
+  try {
+    verified = verifySignedValue(state, 'gmail-oauth-state');
+  } catch {
+    verified = null;
+  }
+  const ownerId = verified ? verified.split(':')[0] : '';
   if (!ownerId) return back(appUrl, false, 'invalid_state');
 
   try {

@@ -2,6 +2,9 @@ export const RENT_STATUS = {
   PENDING: 'pending',
   VERIFY: 'verify',
   PAID: 'paid',
+  // A bill voided because the resident moved out / was removed before the period
+  // began. Append-only: never deleted, never owed, excluded from every total.
+  CANCELLED: 'cancelled',
 } as const;
 
 export type RentStatus = (typeof RENT_STATUS)[keyof typeof RENT_STATUS];

@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/server/firebase-admin';
 import { storageProvider } from '@/lib/server/storage/provider';
 import { env } from '@/lib/env';
 import { errorMessage } from '@/lib/utils';
+import { isValidCronAuth } from '@/lib/server/api/withCronAuth';
 
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
@@ -18,10 +19,8 @@ export async function GET(req: NextRequest) {
   }
 
   // Deep health check (requires CRON_SECRET)
-  const authHeader = req.headers.get('authorization');
-  const expectedAuth = `Bearer ${env.CRON_SECRET}`;
-
-  if (!authHeader || authHeader !== expectedAuth) {
+  // Same timing-safe check (and production default-secret guard) as the cron routes.
+  if (!isValidCronAuth(req.headers.get('authorization'))) {
     return NextResponse.json({ error: 'Unauthorized deep health check' }, { status: 401 });
   }
 

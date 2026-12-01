@@ -70,12 +70,25 @@ export function RentStatusCard({
   const status = rentRecord?.status || 'pending';
   const isPaid = status === 'paid';
   const isVerify = status === 'verify';
+  // A bill voided after move-out: nothing is owed and no payment is requested.
+  const isCancelled = status === 'cancelled';
 
   // Amount in rupees. No fabricated default — if there is no rent record we
   // don't know the amount, so we show nothing and disable payment rather than
   // invent a figure (a wrong amount here would drive a wrong UPI payment).
-  const amountPaise: number | null =
-    rentRecord?.amountDuePaise ?? rentRecord?.amountPaidPaise ?? null;
+  // Unpaid bills request only the BALANCE (due − already paid), so a resident
+  // who part-paid is never asked to pay the full rent again.
+  const paidSoFarPaise = rentRecord?.amountPaidPaise ?? 0;
+  const amountPaise: number | null = !rentRecord
+    ? null
+    : isPaid
+      ? rentRecord.amountPaidPaise ?? rentRecord.amountDuePaise ?? null
+      : isCancelled
+        ? 0
+        : rentRecord.amountDuePaise != null
+          ? Math.max(0, rentRecord.amountDuePaise - paidSoFarPaise)
+          : null;
+  const hasPartPayment = !isPaid && !isCancelled && paidSoFarPaise > 0;
   const amountRupees = amountPaise != null ? Math.round(amountPaise / 100) : null;
 
   const period =
@@ -126,7 +139,7 @@ export function RentStatusCard({
   // Build UPI deep-link URL only when we have both a UPI id AND a known amount —
   // never generate a payment request for a fabricated figure.
   const upiPayUrl =
-    pg.upiId && amountPaise != null
+    pg.upiId && amountPaise != null && amountPaise > 0 && !isPaid
       ? buildUpiPayload({
           upiId: pg.upiId,
           merchantName: pg.upiMerchantName || pg.name,
@@ -185,7 +198,13 @@ export function RentStatusCard({
   };
 
   const tone = isPaid ? 'success' : isVerify ? 'brand' : 'warning';
-  const statusLabel = isPaid ? 'Paid' : isVerify ? 'Under Verification' : 'Payment Due';
+  const statusLabel = isPaid
+    ? 'Paid'
+    : isVerify
+      ? 'Under Verification'
+      : isCancelled
+        ? 'No Payment Due'
+        : 'Payment Due';
 
   return (
     <div className="space-y-4 text-left">
@@ -206,7 +225,7 @@ export function RentStatusCard({
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div className="min-w-0">
               <span className="block text-[12.5px] font-semibold text-muted">
-                {isPaid ? 'Amount Settled' : 'Total Due'}
+                {isPaid ? 'Amount Settled' : hasPartPayment ? 'Balance Due' : 'Total Due'}
               </span>
               <span className="mt-1 block text-[32px] font-extrabold font-mono-numbers leading-none tracking-[-0.03em] text-ink">
                 {amountRupees != null ? formatCurrency(amountRupees) : '—'}
@@ -273,6 +292,13 @@ export function RentStatusCard({
             <Download className="w-4 h-4 shrink-0" />
             <span>Download Official PDF Receipt</span>
           </Button>
+        </section>
+      ) : isCancelled ? (
+        /* Bill voided (e.g. moved out before this month) -> nothing to pay */
+        <section className="app-card p-3.5 sm:p-4 text-left">
+          <p className="text-[13px] font-semibold leading-relaxed text-ink-2">
+            This bill was cancelled by your PG, so there is nothing to pay for {period}.
+          </p>
         </section>
       ) : (
         /* If Pending/Overdue -> UPI Settlement & Claim Flow */

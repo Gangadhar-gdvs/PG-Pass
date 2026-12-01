@@ -9,8 +9,13 @@ export const GET = withErrorHandler(
     async (_req: NextRequest, ctx: { params: Promise<{ propertyId: string }> }) => {
       const { propertyId } = await ctx.params;
       const detail = await discoveryService.getListingDetail(propertyId);
-      return NextResponse.json(detail);
+      const res = NextResponse.json(detail);
+      // Public listing data; short CDN cache (an owner un-listing propagates
+      // within ~3 min) keeps repeat views off the free Firestore read quota.
+      res.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+      return res;
     },
-    { tier: 'sensitive', key: 'ip', maxRequests: 60, windowSeconds: 60 }
+    // In-memory limiter: the Firestore-backed tier costs a write per call.
+    { tier: 'standard', key: 'ip', maxRequests: 60, windowSeconds: 60 }
   )
 );

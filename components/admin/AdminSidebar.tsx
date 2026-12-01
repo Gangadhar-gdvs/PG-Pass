@@ -1,38 +1,32 @@
 'use client';
 
 import React from 'react';
-import {
-  Building2,
-  LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
-} from 'lucide-react';
+import Link from 'next/link';
+import { LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/brand/Logo';
 import { Icon3D } from '@/components/brand/Icon3D';
-import type { AdminTab, AdminTabDef } from './adminTypes';
+import { adminHref } from './adminHref';
+import type { AdminNavDef, AdminSection } from './adminTypes';
 
+/**
+ * Desktop floating frosted sidebar. Each item is a real route link (works on
+ * both the `/admin/*` main host and the rewritten admin host via `adminHref`).
+ * Items are pre-filtered by the shell to what the admin may open.
+ */
 export function AdminSidebar({
-  tabs,
-  activeTab,
-  onSelectTab,
-  onScrollToDirectory,
+  items,
+  active,
   roleLabel,
   onLogout,
   collapsed,
   onToggleCollapse,
-  showDirectoryItem = true,
-  directoryCount,
 }: {
-  tabs: AdminTabDef[];
-  activeTab: AdminTab;
-  onSelectTab: (id: AdminTab) => void;
-  onScrollToDirectory: () => void;
+  items: AdminNavDef[];
+  active: AdminSection;
   roleLabel: string;
   onLogout: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
-  showDirectoryItem?: boolean;
-  directoryCount?: number | string;
 }) {
   return (
     <aside
@@ -44,14 +38,13 @@ export function AdminSidebar({
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* Logo + collapse toggle — single fixed-height row so collapsing never jumps */}
           <div className={`flex h-9 shrink-0 items-center justify-between ${collapsed ? 'px-0.5' : 'px-1.5'}`}>
-            <button
-              type="button"
-              onClick={() => onSelectTab('telemetry')}
+            <Link
+              href={adminHref('/')}
               aria-label="PGPass Admin Dashboard"
               className="flex shrink-0 items-center text-left press"
             >
               {collapsed ? <LogoMark size={24} /> : <Logo size={32} />}
-            </button>
+            </Link>
             <button
               type="button"
               onClick={onToggleCollapse}
@@ -68,84 +61,55 @@ export function AdminSidebar({
             className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-0.5 pr-1.5 sidebar-scroll"
             aria-label="Admin navigation"
           >
-            {tabs.map((item) => {
-              const active = item.id === activeTab;
+            {items.map((item) => {
+              const isActive = item.id === active;
               const Icon = item.icon;
               return (
-                <React.Fragment key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectTab(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    title={collapsed ? item.label : undefined}
-                    className={`group relative flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-left text-[13.5px] font-bold transition-colors press ${
-                      active
-                        ? 'bg-[linear-gradient(90deg,#E8DCFF_0%,#F6F1FF_100%)] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_16px_-10px_rgba(106,43,234,0.45)]'
-                        : 'text-ink-2 hover:bg-brand-50/80 hover:text-brand-700'
+                <Link
+                  key={item.id}
+                  href={adminHref(item.path)}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={collapsed ? item.label : undefined}
+                  className={`group relative flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-left text-[13.5px] font-bold transition-colors press ${
+                    isActive
+                      ? 'bg-[linear-gradient(90deg,#E8DCFF_0%,#F6F1FF_100%)] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_16px_-10px_rgba(106,43,234,0.45)]'
+                      : 'text-ink-2 hover:bg-brand-50/80 hover:text-brand-700'
+                  }`}
+                >
+                  <span
+                    className={`grid h-7 w-7 shrink-0 place-items-center rounded-xl transition-colors ${
+                      isActive
+                        ? 'bg-[image:var(--grad-brand)] text-white shadow-[0_4px_10px_-4px_rgba(106,43,234,0.6)]'
+                        : 'text-[#8E88B8] group-hover:text-brand'
                     }`}
                   >
+                    <Icon className="h-[17px] w-[17px]" strokeWidth={isActive ? 2.25 : 2} />
+                  </span>
+                  <span
+                    className={`min-w-0 flex-1 truncate whitespace-nowrap transition-opacity duration-150 ${
+                      collapsed ? 'pointer-events-none opacity-0' : 'opacity-100'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                  {!collapsed && item.count !== undefined && (
                     <span
-                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-xl transition-colors ${
-                        active
-                          ? 'bg-[image:var(--grad-brand)] text-white shadow-[0_4px_10px_-4px_rgba(106,43,234,0.6)]'
-                          : 'text-[#8E88B8] group-hover:text-brand'
+                      className={`grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[10.5px] font-bold font-mono-numbers ${
+                        item.countTone === 'danger' ? 'bg-danger text-white' : 'bg-brand-100 text-brand-700'
                       }`}
                     >
-                      <Icon className="h-[17px] w-[17px]" strokeWidth={active ? 2.25 : 2} />
+                      {item.count}
                     </span>
-                    <span
-                      className={`min-w-0 flex-1 truncate whitespace-nowrap transition-opacity duration-150 ${
-                        collapsed ? 'pointer-events-none opacity-0' : 'opacity-100'
-                      }`}
-                    >
-                      {item.label}
-                    </span>
-                    {!collapsed && item.count !== undefined && (
-                      <span
-                        className={`grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[10.5px] font-bold font-mono-numbers ${
-                          item.countTone === 'danger'
-                            ? 'bg-danger text-white'
-                            : 'bg-brand-100 text-brand-700'
-                        }`}
-                      >
-                        {item.count}
-                      </span>
-                    )}
-                    {collapsed && item.count !== undefined && (
-                      <span
-                        aria-hidden="true"
-                        className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ${
-                          item.countTone === 'danger' ? 'bg-danger' : 'bg-brand'
-                        }`}
-                      />
-                    )}
-                  </button>
-
-                  {item.id === 'telemetry' && showDirectoryItem && (
-                    <button
-                      type="button"
-                      onClick={onScrollToDirectory}
-                      title={collapsed ? 'PG Directory' : undefined}
-                      className="group flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-left text-[13.5px] font-bold text-ink-2 transition-colors hover:bg-brand-50/80 hover:text-brand-700 press"
-                    >
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl text-[#8E88B8] group-hover:text-brand">
-                        <Building2 className="h-[17px] w-[17px]" strokeWidth={2} />
-                      </span>
-                      <span
-                        className={`min-w-0 flex-1 truncate whitespace-nowrap transition-opacity duration-150 ${
-                          collapsed ? 'pointer-events-none opacity-0' : 'opacity-100'
-                        }`}
-                      >
-                        PG Directory
-                      </span>
-                      {!collapsed && directoryCount !== undefined && (
-                        <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand-100 px-1.5 text-[10.5px] font-bold text-brand-700 font-mono-numbers">
-                          {directoryCount}
-                        </span>
-                      )}
-                    </button>
                   )}
-                </React.Fragment>
+                  {collapsed && item.count !== undefined && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ${
+                        item.countTone === 'danger' ? 'bg-danger' : 'bg-brand'
+                      }`}
+                    />
+                  )}
+                </Link>
               );
             })}
           </nav>
@@ -170,9 +134,7 @@ export function AdminSidebar({
               <Icon3D name="star" size={32} />
             </div>
             <div className="mt-1 text-[13px] font-extrabold text-ink">{roleLabel}</div>
-            <p className="mt-0.5 text-[11px] font-medium text-ink-2/80">
-              Platform console &amp; audit
-            </p>
+            <p className="mt-0.5 text-[11px] font-medium text-ink-2/80">Platform console &amp; audit</p>
             <button
               type="button"
               onClick={onLogout}

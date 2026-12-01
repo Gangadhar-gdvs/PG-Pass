@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost } from '@/lib/client/api';
@@ -30,6 +31,7 @@ function dayKey(d: Date): string {
 
 export default function OwnerVisitorsPage() {
   const { ownerId } = useOwnerSession();
+  const [askConfirm, confirmDialog] = useConfirm();
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [today] = useState(() => dayKey(new Date()));
@@ -85,6 +87,14 @@ export default function OwnerVisitorsPage() {
   };
 
   const checkOut = async (id: string) => {
+    if (busyId) return;
+    const ok = await askConfirm({
+      title: 'Check out this visitor?',
+      message: 'They will be marked as having left the PG.',
+      confirmLabel: 'Check out',
+      tone: 'default',
+    });
+    if (!ok) return;
     setBusyId(id);
     try {
       await apiPost(`/api/visitors/${id}/checkout`);
@@ -105,6 +115,7 @@ export default function OwnerVisitorsPage() {
 
   return (
     <div className="space-y-5 text-left">
+      {confirmDialog}
       <PageHeader
         icon="user-add"
         tint="sky"

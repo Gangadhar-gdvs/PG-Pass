@@ -113,13 +113,11 @@ describe.each(COLLECTIONS)('%s', (col) => {
     await assertFails(db(env, 'suspendedAdmin').doc(`${col}/a1`).get());
   });
 
-  it('admin reads any owner (bounded list, filter optional)', async () => {
-    await assertSucceeds(db(env, 'admin').doc(`${col}/a1`).get());
-    await assertSucceeds(db(env, 'admin').doc(`${col}/b1`).get());
-    await assertSucceeds(ownerList('admin', col, OWNER_B));
-    const all = await assertSucceeds(db(env, 'admin').collection(col).limit(100).get());
-    expect(all.size).toBe(3);
-    await assertFails(db(env, 'admin').collection(col).get());
+  it('admins have NO direct client reads of owner data (the console uses permission-checked APIs)', async () => {
+    await assertFails(db(env, 'admin').doc(`${col}/a1`).get());
+    await assertFails(db(env, 'admin').doc(`${col}/b1`).get());
+    await assertFails(ownerList('admin', col, OWNER_B));
+    await assertFails(db(env, 'admin').collection(col).limit(100).get());
   });
 });
 

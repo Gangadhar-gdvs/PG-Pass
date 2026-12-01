@@ -68,6 +68,24 @@ async function getCachedAccountStatus(collectionName: 'owners' | 'staff', id: st
   return status;
 }
 
+/**
+ * A tab sends the uid it was rendered for (`X-PGPass-Uid`). If the cookie for
+ * its slot now belongs to someone else (that account signed out elsewhere and
+ * another one took the slot), refuse — never act as the new account from a
+ * stale screen. The client reloads on ACCOUNT_SWITCHED.
+ */
+export function assertExpectedUid(req: NextRequest, uid: string): void {
+  // Header for fetch/XHR; `?pgp_uid=` for plain-navigation downloads.
+  const expected = req.headers.get('x-pgpass-uid') || req.nextUrl?.searchParams.get('pgp_uid');
+  if (expected && expected !== uid) {
+    throw new AppError(
+      409,
+      'This screen belongs to a different signed-in account. Reloading…',
+      'ACCOUNT_SWITCHED'
+    );
+  }
+}
+
 export function withAuth<C extends RouteContext = RouteContext>(
   handler: (
     req: NextRequest,
@@ -118,6 +136,7 @@ export function withAuth<C extends RouteContext = RouteContext>(
     }
 
     const uid = decodedClaims.uid;
+    assertExpectedUid(req, uid);
     const isAdmin = decodedClaims.admin === true;
     const role: UserRole = isAdmin
       ? 'admin'

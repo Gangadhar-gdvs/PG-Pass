@@ -1,6 +1,6 @@
 'use client';
 
-import { readApiError } from '@/lib/utils';
+import { apiErrorMessage, readApiError } from '@/lib/utils';
 import {
   currentClientPanel,
   getTabSlot,
@@ -25,9 +25,12 @@ import {
  */
 
 export class PermissionDeniedError extends Error {
-  constructor(message = 'permission-denied') {
+  /** Server error code when present (e.g. FEATURE_DISABLED, PERMISSION_DENIED). */
+  code?: string;
+  constructor(message = "You don't have access to this.", code?: string) {
     super(message);
     this.name = 'PermissionDeniedError';
+    this.code = code;
   }
 }
 
@@ -72,7 +75,16 @@ async function request<T>(method: string, url: string, body?: unknown, init?: Re
   }
 
   if (res.status === 401) throw new SessionExpiredError();
-  if (res.status === 403) throw new PermissionDeniedError();
+  if (res.status === 403) {
+    // Keep the server's own user-facing reason (plan limit reached, feature
+    // turned off, review not allowed…) instead of a generic code (AGENTS §3).
+    const body: unknown = await res.json().catch(() => null);
+    const code =
+      body && typeof body === 'object' && typeof (body as { code?: unknown }).code === 'string'
+        ? (body as { code: string }).code
+        : undefined;
+    throw new PermissionDeniedError(apiErrorMessage(body, "You don't have access to this."), code);
+  }
   if (!res.ok) throw new Error(await readApiError(res, "Something went wrong. Please try again."));
 
   // 204 / empty body

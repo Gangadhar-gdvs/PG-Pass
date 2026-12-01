@@ -98,6 +98,7 @@ export class NoticesService {
               ownerId: notice.ownerId,
               tenantEmail: t.email,
               tenantPhone: t.phone,
+              residentUid: t.residentUid,
               pgName,
               title: notice.title,
               body: notice.body,
@@ -106,7 +107,7 @@ export class NoticesService {
         );
 
         const uids = await Promise.all(
-          scoped.map((t) => (t.phone ? residentsService.uidForPhone(t.phone) : Promise.resolve(null)))
+          scoped.map((t) => residentsService.uidForTenant(t))
         );
         for (const uid of uids) if (uid) targets.push({ uid, role: 'resident' });
       }

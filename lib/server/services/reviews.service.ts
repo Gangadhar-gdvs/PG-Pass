@@ -78,36 +78,18 @@ export class ReviewsService {
       return;
     }
 
-    // resident / tenant → look up by the reviewer's phone (the tenant link key).
-    // Prefer the residents doc; fall back to a tenant doc keyed by uid so a
-    // `tenant`-role caller is also resolved (not just self-service residents).
-    let phone = reviewerPhone;
-    if (!phone) {
-      const resSnap = await adminDb.collection('residents').doc(reviewerUid).get();
-      phone = resSnap.data()?.phone;
-    }
-    if (!phone) {
-      const tenantSelf = await adminDb.collection('tenants').doc(reviewerUid).get();
-      phone = tenantSelf.data()?.phone;
-    }
-    if (!phone) throw new AppError(403, 'Only residents or guests of this PG can review it');
-
-    const [tenantSnap, guestSnap] = await Promise.all([
-      adminDb
-        .collection('tenants')
-        .where('ownerId', '==', ownerId)
-        .where('phone', '==', phone)
-        .limit(1)
-        .get(),
-      adminDb
-        .collection('guest_stays')
-        .where('ownerId', '==', ownerId)
-        .where('phone', '==', phone)
-        .limit(1)
-        .get(),
-    ]);
-    if (tenantSnap.empty && guestSnap.empty) {
-      throw new AppError(403, 'Only residents or guests who stayed at this PG can review it');
+    // resident → must have a stay at this PG LINKED to their account (join
+    // request confirmed, or the stay's pass proved). Never matched by phone —
+    // anyone can type, or create a stay under, someone else's number.
+    void reviewerPhone;
+    const linked = await adminDb
+      .collection('tenants')
+      .where('ownerId', '==', ownerId)
+      .where('residentUid', '==', reviewerUid)
+      .limit(1)
+      .get();
+    if (linked.empty) {
+      throw new AppError(403, 'Only residents who stayed at this PG can review it');
     }
   }
 
@@ -122,6 +104,17 @@ export class ReviewsService {
   async submitPgReview(input: PgReviewInput) {
     const rating = clampRating(input.rating);
     const text = (input.text || '').trim().slice(0, 1000);
+
+    // The property MUST belong to the owner the reviewer is eligible for —
+    // otherwise a resident of PG X could post (and move the rating of) a
+    // competitor's listing by pairing X's ownerId with Y's propertyId. A primary
+    // property (id == ownerId) may not be materialized yet; that pairing is
+    // valid by construction.
+    const propSnap = await adminDb.collection('properties').doc(input.propertyId).get();
+    const propOwner = propSnap.exists ? (propSnap.data()?.ownerId as string | undefined) : undefined;
+    if (propSnap.exists ? propOwner !== input.ownerId : input.propertyId !== input.ownerId) {
+      throw new AppError(404, 'PG not found');
+    }
 
     if (!(await pgFeatureEnabled(input.ownerId, PG_FEATURES.REVIEWS))) {
       throw new AppError(403, 'Reviews are not enabled for this PG');

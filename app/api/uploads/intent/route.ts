@@ -4,6 +4,7 @@ import { withRateLimit } from '@/lib/server/api/withRateLimit';
 import { adminAuth } from '@/lib/server/firebase-admin';
 import { verifyPortalSession } from '@/lib/server/security/portalAuth';
 import { photosService } from '@/lib/server/services/photos.service';
+import { staffCanHandlePhoto } from '@/lib/server/auth/entitlements';
 import { PhotoType, PHOTO_TYPE } from '@/lib/constants/status';
 import { PANEL_SLOT_QUERY_PARAM, parseAuthPanel } from '@/lib/constants/limits';
 import {
@@ -11,6 +12,7 @@ import {
   resolveRequestedSlot,
   pickSessionCookie,
 } from '@/lib/server/auth/panelCookies';
+import { assertExpectedUid } from '@/lib/server/api/withAuth';
 
 export const POST = withErrorHandler(
   withRateLimit(
@@ -64,7 +66,10 @@ export const POST = withErrorHandler(
           requestedSlot !== null ? parseAuthPanel(headerPanel) ?? panelOrder[0] : null,
       })?.sessionCookie;
 
-      if (sessionCookie) {
+      // An explicit pass token + PIN (resident pass portal) wins over any panel
+      // session cookie that happens to exist in this browser (front-desk device,
+      // or a resident also signed into the resident app).
+      if (sessionCookie && !(token && pin)) {
         // Authenticated owner / staff flow
         let decoded;
         try {
@@ -74,12 +79,17 @@ export const POST = withErrorHandler(
         }
 
         if (decoded.suspended) throw new AppError(403, 'Account suspended');
+        assertExpectedUid(req, decoded.uid);
         const role = decoded.role || (decoded.admin ? 'admin' : 'owner');
         if (!['owner', 'staff', 'admin'].includes(role)) {
           throw new AppError(403, 'Unauthorized role');
         }
 
         ownerId = decoded.admin ? (decoded.ownerId || decoded.uid) : (role === 'owner' ? decoded.uid : (decoded.ownerId || ''));
+        // Staff need the matching permission (mirrors the movein_photos rule).
+        if (role === 'staff' && !(await staffCanHandlePhoto(decoded.uid, photoType))) {
+          throw new AppError(403, 'You do not have permission to upload this photo', 'PERMISSION_DENIED');
+        }
         uploadedBy = decoded.uid;
 
         if (!tenantId) {

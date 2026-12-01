@@ -11,7 +11,8 @@ import {
 import { generatePortalToken, hashToken } from '../security/tokens';
 import { userNotificationsService } from './userNotifications.service';
 import { residentEmailService } from './residentEmail.service';
-import { rentDueDate, tsToMillis, getCurrentPeriod, normalizePhone } from '@/lib/utils';
+import { tsToMillis, getCurrentPeriod, normalizePhone } from '@/lib/utils';
+import { firstBillFor } from '@/lib/rentEligibility';
 import { env } from '@/lib/env';
 import { Timestamp } from 'firebase-admin/firestore';
 
@@ -106,14 +107,26 @@ export class TenantsService {
   /**
    * Atomic bed booking + tenant creation + portal token generation + initial rent record.
    */
-  async createTenant(ownerId: string, input: CreateTenantInput) {
+  async createTenant(
+    ownerId: string,
+    input: CreateTenantInput,
+    opts: {
+      /** Confirming a resident's join request: verified + completed in the SAME
+       *  transaction, and the stay is linked to that resident's account. */
+      joinRequestId?: string;
+    } = {}
+  ) {
     // Owner read + quota count are independent → run in parallel.
+    // Quota = residents CURRENTLY living here (beds they hold). Counting tenant
+    // docs would include moved-out residents (move-out keeps `deletedAt: null`
+    // so history stays listed), blocking a full PG from re-letting a bed.
     const [ownerDoc, activeCountSnap] = await Promise.all([
       adminDb.collection('owners').doc(ownerId).get(),
       adminDb
-        .collection('tenants')
+        .collection('beds')
         .where('ownerId', '==', ownerId)
         .where('deletedAt', '==', null)
+        .where('status', '==', BED_STATUS.OCCUPIED)
         .count()
         .get(),
     ]);
@@ -152,16 +165,43 @@ export class TenantsService {
     const tokenExpiresAt = new Date();
     tokenExpiresAt.setDate(tokenExpiresAt.getDate() + PORTAL_TOKEN_TTL_DAYS);
 
+    const joinRef = opts.joinRequestId ? adminDb.collection('join_requests').doc(opts.joinRequestId) : null;
+
     // Atomic transaction: assert bed is vacant and update bed + tenant simultaneously
     await adminDb.runTransaction(async (transaction) => {
       const bedDoc = await transaction.get(bedRef);
       if (!bedDoc.exists) {
         throw new AppError(404, 'Selected bed not found');
       }
+      // Join-request confirmation: must still be this owner's ACCEPTED request
+      // (a retry or double-tap can't create a second stay).
+      let residentUid: string | undefined;
+      if (joinRef) {
+        const joinDoc = await transaction.get(joinRef);
+        const jr = joinDoc.data();
+        if (!joinDoc.exists || jr?.ownerId !== ownerId) {
+          throw new AppError(404, 'Join request not found');
+        }
+        if (jr?.status !== 'accepted' && jr?.status !== 'approved') {
+          throw new AppError(
+            409,
+            jr?.status === 'completed'
+              ? 'A room has already been confirmed for this request.'
+              : 'Accept the request first, then confirm the room.'
+          );
+        }
+        residentUid = jr.residentId as string;
+      }
 
       const bedData = bedDoc.data() as Bed;
       if (bedData.ownerId !== ownerId) {
         throw new AppError(403, 'Unauthorized bed assignment');
+      }
+      // A removed (soft-deleted) bed can't take a resident — it's invisible in
+      // every active view and the plan quota, and re-adding it later would
+      // detach the resident.
+      if (bedData.deletedAt) {
+        throw new AppError(404, 'Selected bed not found');
       }
 
       if (bedData.status !== BED_STATUS.VACANT) {
@@ -197,6 +237,7 @@ export class TenantsService {
         // is unrecoverable otherwise). Access is still gated by the last-4 PIN
         // + lockout — the token alone is not sufficient to view the portal.
         token: rawPortalToken,
+        ...(residentUid ? { residentUid } : {}),
         deletedAt: null,
         createdAt: now,
         updatedAt: now,
@@ -204,6 +245,19 @@ export class TenantsService {
 
       // 1. Create tenant doc
       transaction.set(tenantRef, createdTenant);
+
+      // 1b. Close the join request with the confirmed room.
+      if (joinRef) {
+        transaction.update(joinRef, {
+          status: 'completed',
+          tenantId: tenantRef.id,
+          bedId: input.bedId,
+          roomNumber: bedData.roomNumber,
+          bedLabel: bedData.bedLabel,
+          closedAt: now,
+          updatedAt: now,
+        });
+      }
 
       // 2. Mark bed occupied
       transaction.update(bedRef, {
@@ -243,16 +297,24 @@ export class TenantsService {
 
       // 5. Initial rent record for current period
       // IST billing month — the UTC month is still last month 00:00–05:30 IST on the 1st.
-      const currentPeriod = getCurrentPeriod(); // YYYY-MM
+      // First bill: the move-in month when it's in the future (a booking), the
+      // current month otherwise — and never due before the resident moves in,
+      // so a mid-month joiner isn't "overdue" with late fees on day one.
+      const { period: firstPeriod, dueDate: firstDueDate } = firstBillFor(
+        getCurrentPeriod(),
+        input.moveInDate,
+        ownerData.rentDueDay
+      );
       const rentAmount = input.initialRentAmountPaise ?? bedData.rentAmountPaise;
-      const rentRef = adminDb.collection('rent_records').doc(`${tenantRef.id}_${currentPeriod}`);
+      const rentRef = adminDb.collection('rent_records').doc(`${tenantRef.id}_${firstPeriod}`);
 
       transaction.set(rentRef, {
         id: rentRef.id,
         ownerId,
         propertyId: input.propertyId || bedData.propertyId || ownerId,
         tenantId: tenantRef.id,
-        period: currentPeriod,
+        tenantName: input.name.trim(),
+        period: firstPeriod,
         roomNumber: bedData.roomNumber, // Snapshotted
         bedLabel: bedData.bedLabel,     // Snapshotted
         lineItems: [{ label: 'Base Rent', amountPaise: rentAmount }],
@@ -260,7 +322,7 @@ export class TenantsService {
         amountDuePaise: rentAmount,
         amountPaidPaise: 0,
         status: RENT_STATUS.PENDING,
-        dueDate: rentDueDate(currentPeriod, ownerData.rentDueDay),
+        dueDate: firstDueDate,
         createdAt: now,
         updatedAt: now,
       });
@@ -276,6 +338,7 @@ export class TenantsService {
       ownerId,
       tenantEmail: createdTenant!.email,
       tenantPhone: createdTenant!.phone,
+      residentUid: createdTenant!.residentUid,
       tenantName: createdTenant!.name,
       bedLabel: createdTenant!.bedLabel,
       roomNumber: createdTenant!.roomNumber,
@@ -289,7 +352,34 @@ export class TenantsService {
   }
 
   /**
-   * 7-day reversible soft-delete: frees bed, retains data for undo.
+   * A resident's rent bills matching `pick`, read BEFORE a transaction (the
+   * transaction then re-reads each one). Bills are few per resident; equality
+   * filters only, so no composite index is needed.
+   */
+  private async billRefsFor(
+    tenantId: string,
+    ownerId: string,
+    pick: (r: { period?: string; status?: string; amountPaidPaise?: number; cancelReason?: string }) => boolean
+  ) {
+    const snap = await adminDb
+      .collection('rent_records')
+      .where('ownerId', '==', ownerId)
+      .where('tenantId', '==', tenantId)
+      .limit(240)
+      .get();
+    return snap.docs.filter((d) => pick(d.data())).map((d) => d.ref);
+  }
+
+  /** Still-owed (pending, nothing paid) — the only bills that may be cancelled. */
+  private static isCancellable(r: { status?: string; amountPaidPaise?: number }): boolean {
+    return r.status === RENT_STATUS.PENDING && !((r.amountPaidPaise ?? 0) > 0);
+  }
+
+  /**
+   * 7-day reversible soft-delete: frees bed, retains data for undo. Unpaid
+   * bills from the current month on are CANCELLED (never deleted) so a removed
+   * resident doesn't linger in dues / reminders / "confirm all"; restore
+   * re-opens them.
    */
   async softDeleteTenant(tenantId: string, ownerId: string, deletedBy: string) {
     const tenant = await this.getTenant(tenantId, ownerId);
@@ -298,23 +388,48 @@ export class TenantsService {
     }
 
     const tenantRef = adminDb.collection('tenants').doc(tenantId);
-    const bedRef = adminDb.collection('beds').doc(tenant.bedId);
+    const bedRef = tenant.bedId ? adminDb.collection('beds').doc(tenant.bedId) : null;
+    const fromPeriod = getCurrentPeriod();
+    const billRefs = await this.billRefsFor(
+      tenantId,
+      ownerId,
+      (r) => (r.period || '') >= fromPeriod && TenantsService.isCancellable(r)
+    );
 
     await adminDb.runTransaction(async (transaction) => {
+      // All reads first (Firestore transaction rule).
+      const bedDoc = bedRef ? await transaction.get(bedRef) : null;
+      const bills = billRefs.length ? await transaction.getAll(...billRefs) : [];
+      const now = Timestamp.now();
+
       // Mark tenant soft-deleted
       transaction.update(tenantRef, {
-        deletedAt: Timestamp.now(),
+        deletedAt: now,
         deletedBy,
-        updatedAt: Timestamp.now(),
+        updatedAt: now,
       });
 
-      // Free bed
-      transaction.update(bedRef, {
-        status: BED_STATUS.VACANT,
-        tenantId: null,
-        tenantName: null,
-        tenantPhone: null,
-        updatedAt: Timestamp.now(),
+      // Free the bed — only if it is still THIS resident's (it may have been
+      // re-let after an earlier move-out).
+      if (bedRef && bedDoc?.exists && bedDoc.data()?.tenantId === tenantId) {
+        transaction.update(bedRef, {
+          status: BED_STATUS.VACANT,
+          tenantId: null,
+          tenantName: null,
+          tenantPhone: null,
+          updatedAt: now,
+        });
+      }
+
+      bills.forEach((b) => {
+        if (b.exists && TenantsService.isCancellable(b.data()!)) {
+          transaction.update(b.ref, {
+            status: RENT_STATUS.CANCELLED,
+            cancelledAt: now,
+            cancelReason: 'resident_removed',
+            updatedAt: now,
+          });
+        }
       });
     });
 
@@ -341,13 +456,28 @@ export class TenantsService {
     }
 
     const targetBedId = newBedId || tenant.bedId;
+    if (!targetBedId) throw new AppError(400, 'Please choose a bed for this resident');
     const bedRef = adminDb.collection('beds').doc(targetBedId);
     const tenantRef = adminDb.collection('tenants').doc(tenantId);
+    const cancelledRefs = await this.billRefsFor(
+      tenantId,
+      ownerId,
+      (r) => r.status === RENT_STATUS.CANCELLED && r.cancelReason === 'resident_removed'
+    );
 
     await adminDb.runTransaction(async (transaction) => {
-      const bedDoc = await transaction.get(bedRef);
-      if (!bedDoc.exists) {
+      const [bedDoc, tenantDoc] = await Promise.all([
+        transaction.get(bedRef),
+        transaction.get(tenantRef),
+      ]);
+      const cancelledBills = cancelledRefs.length ? await transaction.getAll(...cancelledRefs) : [];
+      // Same answer for "missing" and "someone else's" — never confirm that
+      // another PG's bed id exists (the id is client-supplied).
+      if (!bedDoc.exists || bedDoc.data()?.ownerId !== ownerId || bedDoc.data()?.deletedAt) {
         throw new AppError(404, 'Bed not found');
+      }
+      if (!tenantDoc.exists || !tenantDoc.data()?.deletedAt) {
+        throw new AppError(409, 'This resident has already been restored.');
       }
 
       const bedData = bedDoc.data() as Bed;
@@ -371,6 +501,18 @@ export class TenantsService {
         deletedBy: null,
         updatedAt: Timestamp.now(),
       });
+
+      // Undo the soft delete's bill cancellation (append-only: re-open, not re-create).
+      cancelledBills.forEach((b) => {
+        if (b.exists && b.data()?.status === RENT_STATUS.CANCELLED) {
+          transaction.update(b.ref, {
+            status: RENT_STATUS.PENDING,
+            cancelledAt: null,
+            cancelReason: null,
+            updatedAt: Timestamp.now(),
+          });
+        }
+      });
     });
 
     return this.getTenant(tenantId, ownerId);
@@ -392,25 +534,26 @@ export class TenantsService {
     const tenant = await this.getTenant(tenantId, ownerId);
 
     // Block double move-out (would create duplicate deduction/refund records).
+    // Re-checked inside the transaction below against concurrent requests.
     if (tenant.moveOutDate) {
       throw new AppError(400, 'This resident has already been moved out.');
     }
-    // Guard: deductions + refund cannot exceed the deposit actually paid.
     const deductions = params.depositDeductionsPaise || 0;
     const refund = params.refundPaise || 0;
-    const depositPaid = tenant.depositPaidPaise ?? tenant.securityDepositPaise ?? 0;
-    if (deductions + refund > depositPaid) {
-      throw new AppError(
-        400,
-        `Deductions + refund (₹${Math.round((deductions + refund) / 100)}) exceed the deposit on file (₹${Math.round(
-          depositPaid / 100
-        )}).`
-      );
-    }
 
     const tenantRef = adminDb.collection('tenants').doc(tenantId);
-    const bedRef = adminDb.collection('beds').doc(tenant.bedId);
+    const bedRef = tenant.bedId ? adminDb.collection('beds').doc(tenant.bedId) : null;
     const now = Timestamp.now();
+
+    // Bills for months that start AFTER the move-out date (the nightly job
+    // pre-generates next month's bill from the 1st) are cancelled, never
+    // deleted — mirrors `rentBillEligibility` (moved out before period start).
+    const moveOutMonth = params.moveOutDate.slice(0, 7);
+    const billRefs = await this.billRefsFor(
+      tenantId,
+      ownerId,
+      (r) => (r.period || '') > moveOutMonth && TenantsService.isCancellable(r)
+    );
 
     // Read active portal tokens BEFORE the transaction (Firestore txns can't run
     // queries). They're revoked INSIDE the transaction below so freeing the bed,
@@ -422,20 +565,58 @@ export class TenantsService {
       .get();
 
     await adminDb.runTransaction(async (transaction) => {
-      // 1. Free bed
-      transaction.update(bedRef, {
-        status: BED_STATUS.VACANT,
-        tenantId: null,
-        tenantName: null,
-        tenantPhone: null,
-        updatedAt: now,
-      });
+      // All reads first (Firestore transaction rule).
+      const freshTenant = await transaction.get(tenantRef);
+      const bedDoc = bedRef ? await transaction.get(bedRef) : null;
+      const bills = billRefs.length ? await transaction.getAll(...billRefs) : [];
 
-      // 2. Update tenant status
+      const fresh = freshTenant.data() as Tenant | undefined;
+      if (!fresh || fresh.moveOutDate) {
+        throw new AppError(400, 'This resident has already been moved out.');
+      }
+      // Deductions + refund can't exceed the deposit actually held — read
+      // inside the transaction so two concurrent settlements can't both pass.
+      const depositHeld = fresh.depositPaidPaise ?? fresh.securityDepositPaise ?? 0;
+      if (deductions + refund > depositHeld) {
+        throw new AppError(
+          400,
+          `Deductions + refund (₹${Math.round((deductions + refund) / 100)}) exceed the deposit on file (₹${Math.round(
+            depositHeld / 100
+          )}).`
+        );
+      }
+
+      // 1. Free the bed — only if it is still this resident's.
+      if (bedRef && bedDoc?.exists && bedDoc.data()?.tenantId === tenantId) {
+        transaction.update(bedRef, {
+          status: BED_STATUS.VACANT,
+          tenantId: null,
+          tenantName: null,
+          tenantPhone: null,
+          updatedAt: now,
+        });
+      }
+
+      // 2. Update tenant status; the settled amounts leave the held deposit.
       transaction.update(tenantRef, {
         moveOutDate: params.moveOutDate,
         accountStatus: ACCOUNT_STATUS.SUSPENDED,
+        ...(deductions + refund > 0
+          ? { depositPaidPaise: Math.max(0, depositHeld - deductions - refund) }
+          : {}),
         updatedAt: now,
+      });
+
+      // 2b. Cancel bills for months after the move-out (still unpaid only).
+      bills.forEach((b) => {
+        if (b.exists && TenantsService.isCancellable(b.data()!)) {
+          transaction.update(b.ref, {
+            status: RENT_STATUS.CANCELLED,
+            cancelledAt: now,
+            cancelReason: 'moved_out',
+            updatedAt: now,
+          });
+        }
       });
 
       // 3. Record deposit deduction if any

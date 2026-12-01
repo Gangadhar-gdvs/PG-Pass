@@ -6,6 +6,8 @@ import {
   connectFirestoreEmulator,
   persistentLocalCache,
   persistentMultipleTabManager,
+  terminate,
+  clearIndexedDbPersistence,
   type Firestore,
 } from 'firebase/firestore';
 import { publicEnv } from '@/lib/env';
@@ -139,6 +141,33 @@ export function getPanelFirestore(panel: AuthPanel, slot: PanelSlot = 0): Firest
   const firestore = initFirestoreWithCache(getPanelApp(panel, slot));
   maybeConnectFirestoreEmulator(firestore);
   return firestore;
+}
+
+/**
+ * Best-effort wipe of one (panel, slot)'s on-disk Firestore cache at logout, so
+ * residents' names/phones/pass tokens and rent data don't stay in IndexedDB on
+ * a shared device. Terminates that instance (the caller hard-navigates right
+ * after, so it is never reused) and clears its persistence. Never throws and
+ * never takes longer than `timeoutMs` — logout must not hang on it. When another
+ * tab still has the same cache open, clearing is refused by the SDK; that's
+ * fine (the data belongs to an account still signed in there).
+ */
+export async function clearPanelFirestoreCache(
+  panel: AuthPanel,
+  slot: PanelSlot = 0,
+  timeoutMs = 1500
+): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const work = (async () => {
+    try {
+      const firestore = getPanelFirestore(panel, slot);
+      await terminate(firestore);
+      await clearIndexedDbPersistence(firestore);
+    } catch {
+      /* best-effort */
+    }
+  })();
+  await Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
 }
 
 // In development with emulators enabled, connect client SDK to emulators

@@ -2,9 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import { ADMIN, PASSWORD } from './fixtures';
 
 /**
- * Admin UI — every console tab renders for a super admin: Dashboard (covered in
- * admin.spec), Upgrade Requests, Owner Support, System Logs, Admins. This
- * navigates each tab and asserts its panel loads.
+ * Admin UI — every console page is a real route under /admin and renders for a
+ * super admin: Dashboard (covered in admin.spec), PG Directory, Residents,
+ * Upgrade Requests, System Logs, Owner Support, Admins. Navigates each sidebar
+ * link and asserts the URL + panel.
  */
 async function adminSignIn(page: Page) {
   await page.goto('/admin');
@@ -15,25 +16,59 @@ async function adminSignIn(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: /Welcome back/ })).toBeVisible();
 }
 
-test('admin can open every console tab', async ({ page }) => {
-  await adminSignIn(page);
+const PAGES: Array<{ label: string; path: RegExp; marker: RegExp }> = [
+  { label: 'PG Directory', path: /\/admin\/pgs$/, marker: /PG Directory/ },
+  { label: 'Residents', path: /\/admin\/residents$/, marker: /All residents|No residents/ },
+  { label: 'Upgrade Requests', path: /\/admin\/upgrades$/, marker: /UTR|upgrade requests/i },
+  { label: 'System Logs', path: /\/admin\/logs$/, marker: /diagnostics|System Errors|Inspect/i },
+  { label: 'Owner Support', path: /\/admin\/support$/, marker: /conversations with PG owners/i },
+  { label: 'Admins', path: /\/admin\/admins$/, marker: /Admin|Super|Add/i },
+];
 
-  // A super admin sees all five tabs.
-  for (const label of ['Upgrade Requests', 'Owner Support', 'System Logs', 'Admins']) {
-    await page.getByRole('button', { name: label }).first().click();
-    // Each tab swaps the main panel in without navigating away from /admin.
-    await expect(page).toHaveURL(/\/admin/);
-    await expect(page.getByRole('main')).toBeVisible();
+test('admin can open every console page from the sidebar', async ({ page }) => {
+  await adminSignIn(page);
+  const nav = page.getByRole('navigation', { name: 'Admin navigation' });
+
+  for (const p of PAGES) {
+    await nav.getByRole('link', { name: p.label }).click();
+    await expect(page).toHaveURL(p.path);
+    await expect(nav.getByRole('link', { name: p.label })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('main')).toContainText(p.marker);
+    await expect(page.getByText('No access to this page')).toHaveCount(0);
   }
 
-  // Back to the Dashboard tab.
-  await page.getByRole('button', { name: 'Dashboard' }).first().click();
+  // Back to the Dashboard.
+  await nav.getByRole('link', { name: 'Dashboard' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByText('Total PGs')).toBeVisible();
 });
 
-test('admin Admins tab shows the admin-management surface (super only)', async ({ page }) => {
+test('admin pages survive a hard reload on their own URL', async ({ page }) => {
   await adminSignIn(page);
-  await page.getByRole('button', { name: 'Admins' }).first().click();
+  await page.goto('/admin/logs');
+  await expect(page.getByRole('main')).toContainText(/diagnostics|System Errors|Inspect/i);
+  await page.goto('/admin/residents');
+  await expect(page.getByRole('searchbox', { name: 'Search residents by name or mobile number' })).toBeVisible();
+});
+
+test('admin Admins page shows the admin-management surface (super only)', async ({ page }) => {
+  await adminSignIn(page);
+  await page.getByRole('navigation', { name: 'Admin navigation' }).getByRole('link', { name: 'Admins' }).click();
+  await expect(page).toHaveURL(/\/admin\/admins$/);
   // The management surface renders (an add/invite control or the current admin row).
   await expect(page.getByRole('main')).toContainText(/Admin|Super|Add/i);
+});
+
+test('phone bottom nav links to pages and tucks extras under More', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await adminSignIn(page);
+  // The Next.js DEV indicator (bottom-left "N" badge, dev server only) sits on
+  // top of the first bottom tab on a phone viewport and swallows the tap.
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+  const bottom = page.getByRole('navigation', { name: 'Admin sections' });
+  await bottom.getByRole('link', { name: 'PGs' }).click();
+  await expect(page).toHaveURL(/\/admin\/pgs$/);
+  await bottom.getByRole('button', { name: /More sections/ }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Admins' }).click();
+  await expect(page).toHaveURL(/\/admin\/admins$/);
 });

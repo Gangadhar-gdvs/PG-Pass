@@ -30,6 +30,7 @@ import { Icon3D } from '@/components/brand/Icon3D';
 import { PasswordStrength } from '@/components/auth/PasswordStrength';
 import toast from 'react-hot-toast';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { requestPasswordReset, PASSWORD_RESET_SENT } from '@/lib/client/passwordReset';
 
 function authErrorCode(e: unknown): string {
   if (e && typeof e === 'object' && 'code' in e) {
@@ -53,6 +54,8 @@ function ResidentLoginInner() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState('');
+  const [resetSending, setResetSending] = useState(false);
   const [pendingGoogle, setPendingGoogle] = useState<{
     email: string;
     slot: PanelSlot | null;
@@ -241,10 +244,25 @@ function ResidentLoginInner() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (resetSending) return;
+    setError('');
+    setResetNotice('');
+    setResetSending(true);
+    try {
+      const result = await requestPasswordReset('resident', email);
+      if (result.ok) setResetNotice(PASSWORD_RESET_SENT);
+      else setError(result.error);
+    } finally {
+      setResetSending(false);
+    }
+  };
+
   const handleEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
     setError('');
+    setResetNotice('');
 
     if (mode === 'signup') {
       if (name.trim().length < 2) {
@@ -416,6 +434,12 @@ function ResidentLoginInner() {
               <span className="h-px flex-1 bg-line" />
             </div>
 
+            {resetNotice && (
+              <div role="status" className="rounded-2xl bg-brand-50 px-3 py-2 text-[12.5px] font-semibold text-brand-700">
+                {resetNotice}
+              </div>
+            )}
+
             {error && (
               <div role="alert" className="flex items-center gap-2 rounded-2xl bg-danger-bg px-3 py-2 text-[12px] font-semibold text-danger-ink animate-shake">
                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -500,6 +524,16 @@ function ResidentLoginInner() {
                     disabled={busy}
                     className="!h-11"
                   />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      disabled={resetSending || busy}
+                      className="min-h-11 px-1 text-[13px] font-bold text-brand-700 hover:underline cursor-pointer disabled:opacity-60"
+                    >
+                      {resetSending ? 'Sending reset link…' : 'Forgot password?'}
+                    </button>
+                  </div>
                 </>
               )}
 

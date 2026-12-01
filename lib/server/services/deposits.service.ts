@@ -69,7 +69,15 @@ export class DepositsService {
       if (input.type === 'installment') {
         currentDepositPaid += input.amountPaise;
       } else if (input.type === 'refund' || input.type === 'deduction') {
-        currentDepositPaid = Math.max(0, currentDepositPaid - input.amountPaise);
+        // Never refund/deduct more than is actually held (the old clamp to 0
+        // let the ledger record money that never existed).
+        if (input.amountPaise > currentDepositPaid) {
+          throw new AppError(
+            400,
+            `That's more than the deposit held (₹${Math.round(currentDepositPaid / 100)}). Please check the amount.`
+          );
+        }
+        currentDepositPaid -= input.amountPaise;
       }
 
       newEntry = {

@@ -38,6 +38,25 @@ describe('owner-console menu access', () => {
     expect(canAccessPage('/analytics', 'staff', ['view_analytics'])).toBe(true);
   });
 
+  it('Rooms & Beds: any of Manage beds, Manage residents or Collect rent', () => {
+    expect(canAccessPage('/beds', 'owner')).toBe(true);
+    for (const perm of ['manage_beds', 'manage_tenants', 'collect_rent']) {
+      expect(canAccessPage('/beds', 'staff', [perm])).toBe(true);
+    }
+    for (const perm of ['manage_maintenance', 'manage_guests', 'manage_expenses', 'manage_photos', 'view_analytics']) {
+      expect(canAccessPage('/beds', 'staff', [perm])).toBe(false);
+    }
+    expect(canAccessPage('/beds', 'staff', [])).toBe(false);
+  });
+
+  it('Join Requests: Manage residents only', () => {
+    expect(canAccessPage('/requests', 'owner')).toBe(true);
+    expect(canAccessPage('/requests', 'staff', ['manage_tenants'])).toBe(true);
+    for (const perm of ['collect_rent', 'manage_beds', 'manage_guests', 'manage_maintenance']) {
+      expect(canAccessPage('/requests', 'staff', [perm])).toBe(false);
+    }
+  });
+
   it('unknown pages are hidden from staff by default', () => {
     expect(canAccessPage('/some-new-page', 'staff', ALL_STAFF_PERMISSIONS)).toBe(false);
     expect(canAccessPage('/some-new-page', 'owner')).toBe(true);

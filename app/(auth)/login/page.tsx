@@ -32,6 +32,7 @@ import { PasswordStrength } from '@/components/auth/PasswordStrength';
 import { validateEmail, validatePassword } from '@/lib/security';
 import toast from 'react-hot-toast';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { requestPasswordReset, PASSWORD_RESET_SENT } from '@/lib/client/passwordReset';
 
 /** A failure reported by our own session endpoint (or the takeover prompt) —
  *  its message is already user-facing, so show it instead of a generic one. */
@@ -60,6 +61,8 @@ function LoginFormContent() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const [resetNotice, setResetNotice] = useState('');
+  const [resetSending, setResetSending] = useState(false);
   // True from the moment the session is established until the destination page
   // takes over. Keeps a full-screen loader on top of the (now stale) login form
   // so the user never stares at the old page during the server round-trip.
@@ -202,9 +205,24 @@ function LoginFormContent() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (resetSending) return;
+    setError('');
+    setResetNotice('');
+    setResetSending(true);
+    try {
+      const result = await requestPasswordReset('owner', email);
+      if (result.ok) setResetNotice(PASSWORD_RESET_SENT);
+      else setError(result.error);
+    } finally {
+      setResetSending(false);
+    }
+  };
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setResetNotice('');
 
     const ev = validateEmail(email);
     if (!ev.valid) {
@@ -357,6 +375,12 @@ function LoginFormContent() {
           <span className="h-px flex-1 bg-line" />
         </div>
 
+        {resetNotice && (
+          <div role="status" className="rounded-2xl bg-brand-50 px-3.5 py-3 text-[13px] font-semibold text-brand-700">
+            {resetNotice}
+          </div>
+        )}
+
         {error && (
           <div role="alert" className="flex items-center gap-2 rounded-2xl bg-danger-bg px-3.5 py-3 text-[13px] font-semibold text-danger-ink animate-shake">
             <AlertCircle className="h-4 w-4 shrink-0" />
@@ -393,6 +417,18 @@ function LoginFormContent() {
               required
             />
             {authMode === 'signup' && <PasswordStrength password={password} />}
+            {authMode === 'signin' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  disabled={resetSending || loading || googleLoading}
+                  className="min-h-11 px-1 text-[13px] font-bold text-brand-700 hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  {resetSending ? 'Sending reset link…' : 'Forgot password?'}
+                </button>
+              </div>
+            )}
           </div>
 
           <Button type="submit" size="full" loading={loading} variant="solid" className="!h-11 text-[14.5px]">

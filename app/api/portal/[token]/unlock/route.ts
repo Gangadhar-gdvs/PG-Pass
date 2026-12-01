@@ -3,6 +3,8 @@ import { adminDb } from '@/lib/server/firebase-admin';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
 import { verifyPortalSession } from '@/lib/server/security/portalAuth';
+import { orderBillsForPortal } from '@/lib/rentEligibility';
+import { getCurrentPeriod } from '@/lib/utils';
 
 export const POST = withErrorHandler(
   withRateLimit(
@@ -51,10 +53,13 @@ export const POST = withErrorHandler(
       const rentRecordsSnap = await adminDb
         .collection('rent_records')
         .where('tenantId', '==', session.tenantId)
+        // NEWEST 12 (index: tenantId, period DESC). Unordered, Firestore returned
+        // the oldest ids first, so from month 13 the current bill vanished.
+        .orderBy('period', 'desc')
         .limit(12)
         .get();
 
-      const rentRecords = rentRecordsSnap.docs.map((d) => {
+      const rentRecordsAll = rentRecordsSnap.docs.map((d) => {
         const r = d.data();
         return {
           id: d.id,
@@ -77,6 +82,10 @@ export const POST = withErrorHandler(
           proofPhotoId: r.proofPhotoId || null,
         };
       });
+
+      // The pass page acts on rentRecords[0] — make it the bill that matters now
+      // (oldest arrears, else this month), never a cancelled or pre-billed one.
+      const rentRecords = orderBillsForPortal(rentRecordsAll, getCurrentPeriod());
 
       // 4. Return ONLY whitelisted fields (never full phone or internal tokens)
       const sanitizedPayload = {

@@ -1,6 +1,7 @@
 'use client';
 
 import type { RentRecord } from '@/types';
+import { isOwed } from './rentStatus';
 
 /**
  * The subset of a rent record the bank-statement reconciler reads. Derived from
@@ -143,7 +144,7 @@ export function matchBankTransactions(
       matchedRecord = rentRecords.find(
         (r) =>
           !(r.id != null && claimedRecordIds.has(r.id)) &&
-          r.status !== 'paid' &&
+          isOwed(r) &&
           r.paymentReference &&
           r.paymentReference.trim().toUpperCase() === tx.utr!.toUpperCase()
       );
@@ -155,7 +156,7 @@ export function matchBankTransactions(
     // 2. Amount match on pending/verify record if no UTR matched
     if (!matchedRecord) {
       matchedRecord = rentRecords.find((r) => {
-        if ((r.id != null && claimedRecordIds.has(r.id)) || r.status === 'paid') return false;
+        if ((r.id != null && claimedRecordIds.has(r.id)) || !isOwed(r)) return false;
         const dueRupees = r.amountDuePaise ? Math.round(r.amountDuePaise / 100) : r.amount;
         return dueRupees === tx.creditAmount;
       });

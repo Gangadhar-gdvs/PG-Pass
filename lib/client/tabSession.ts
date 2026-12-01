@@ -125,6 +125,54 @@ export function syncSlotQueryParam(slot: PanelSlot | null): void {
   }
 }
 
+/**
+ * The account each panel in THIS tab was rendered for. A browser slot is a
+ * position, not an identity: if this tab's account signs out elsewhere and a
+ * different account later takes the same slot, a stale tab must not act as
+ * that new account. Every /api call carries `X-PGPass-Uid`; the server answers
+ * 409 ACCOUNT_SWITCHED on a mismatch and the tab reloads into the right state.
+ */
+const expectedUids: Partial<Record<AuthPanel, string>> = {};
+
+export function setTabExpectedUid(panel: AuthPanel, uid: string | null | undefined): void {
+  if (uid) expectedUids[panel] = uid;
+  else delete expectedUids[panel];
+}
+
+export function getTabExpectedUid(panel: AuthPanel): string | null {
+  return expectedUids[panel] ?? null;
+}
+
+/**
+ * URL for a plain-navigation API download (`<a href>` / CSV / export). Such
+ * requests carry no X-PGPass headers, so pin the tab's slot (ALWAYS, even 0 —
+ * otherwise the server falls back to the first signed-in account) and the
+ * expected uid in the query string.
+ */
+export function apiDownloadUrl(path: string, panel: AuthPanel): string {
+  if (typeof window === 'undefined') return path;
+  const url = new URL(path, window.location.origin);
+  const slot = getTabSlot(panel);
+  if (slot !== null) url.searchParams.set(PANEL_SLOT_QUERY_PARAM, String(slot));
+  const uid = getTabExpectedUid(panel);
+  if (uid) url.searchParams.set('pgp_uid', uid);
+  return `${url.pathname}${url.search}`;
+}
+
+const SWITCH_RELOAD_KEY = 'pgpass_account_switch_reload_at';
+
+/** Reload once (never in a loop) when the server says the slot's account changed. */
+function reloadForAccountSwitch(): void {
+  try {
+    const last = Number(sessionStorage.getItem(SWITCH_RELOAD_KEY) || 0);
+    if (Date.now() - last < 15_000) return; // already tried — don't loop
+    sessionStorage.setItem(SWITCH_RELOAD_KEY, String(Date.now()));
+  } catch {
+    /* storage blocked — still reload once */
+  }
+  window.location.reload();
+}
+
 let fetchInterceptorInstalled = false;
 
 /**
@@ -163,8 +211,26 @@ export function installPanelFetchInterceptor(): void {
           headers.set('X-PGPass-Slot', String(slot));
         }
       }
+      const isApi = resolved.pathname.startsWith('/api/');
+      const expectedUid = isApi ? getTabExpectedUid(panel) : null;
+      if (expectedUid && !headers.has('X-PGPass-Uid')) {
+        headers.set('X-PGPass-Uid', expectedUid);
+      }
 
-      return nativeFetch(input, { ...init, headers });
+      const pending = nativeFetch(input, { ...init, headers });
+      if (!expectedUid) return pending;
+      return pending.then((res) => {
+        if (res.status === 409) {
+          res
+            .clone()
+            .json()
+            .then((b: { code?: string } | null) => {
+              if (b?.code === 'ACCOUNT_SWITCHED') reloadForAccountSwitch();
+            })
+            .catch(() => {});
+        }
+        return res;
+      });
     } catch {
       return nativeFetch(input, init);
     }

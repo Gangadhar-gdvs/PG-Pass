@@ -3,6 +3,8 @@ import { adminDb } from '../firebase-admin';
 import { storageProvider } from '../storage/provider';
 import { env } from '@/lib/env';
 import { AppError } from '../api/withErrorHandler';
+import { staffCanHandlePhoto, adminHasPermission } from '../auth/entitlements';
+import { ADMIN_PERMISSIONS } from '@/lib/constants/permissions';
 import { PHOTO_MAX_BYTES, UPLOAD_URL_TTL_SECONDS, PHOTO_URL_TTL_SECONDS } from '@/lib/constants/limits';
 import {
   STORAGE_PREFIX,
@@ -42,12 +44,36 @@ export interface GetPhotoPresignedUrlParams {
   callerOwnerId?: string;
 }
 
+/**
+ * Photos that count toward the plan's `maxPhotos`: the owner's own evidence
+ * (move-in/out, ID proof, agreement). Residents' payment-proof screenshots are
+ * excluded — otherwise a full quota would stop residents proving a payment.
+ * Two equality counts (no composite index needed).
+ */
+async function planPhotoCount(ownerId: string): Promise<number> {
+  const col = adminDb.collection('movein_photos').where('ownerId', '==', ownerId);
+  const [all, proofs] = await Promise.all([
+    col.count().get(),
+    col.where('photoType', '==', 'payment_proof').count().get(),
+  ]);
+  return Math.max(0, all.data().count - proofs.data().count);
+}
+
+async function assertPhotoQuota(ownerId: string, maxPhotos: number): Promise<void> {
+  if ((await planPhotoCount(ownerId)) >= maxPhotos) {
+    throw new AppError(
+      403,
+      `Photo storage quota reached (${maxPhotos} photos). Please upgrade your subscription.`
+    );
+  }
+}
+
 export class PhotosService {
   /**
    * Mints an S3 presigned PUT URL for client upload to Backblaze B2 (pending/ prefix).
    */
   async createUploadIntent(params: CreateUploadIntentParams) {
-    const { ownerId, tenantId, contentType, sizeBytes } = params;
+    const { ownerId, tenantId, contentType, sizeBytes, photoType } = params;
 
     // 1. Verify content type
     if (!ALLOWED_MIME_TYPES.includes(contentType as AllowedMimeType)) {
@@ -66,10 +92,9 @@ export class PhotosService {
     }
 
     // 3+4. Tenant, owner, and photo count are independent reads → run in parallel.
-    const [tenantDoc, ownerDoc, photosCountSnap] = await Promise.all([
+    const [tenantDoc, ownerDoc] = await Promise.all([
       adminDb.collection('tenants').doc(tenantId).get(),
       adminDb.collection('owners').doc(ownerId).get(),
-      adminDb.collection('movein_photos').where('ownerId', '==', ownerId).count().get(),
     ]);
 
     if (!tenantDoc.exists) {
@@ -83,14 +108,9 @@ export class PhotosService {
       throw new AppError(400, 'Cannot upload photos for a deleted tenant');
     }
 
-    if (ownerDoc.exists) {
-      const maxPhotos = ownerDoc.data()!.maxPhotos ?? 40; // Default Free tier: 40 photos
-      if (photosCountSnap.data().count >= maxPhotos) {
-        throw new AppError(
-          403,
-          `Photo storage quota reached (${maxPhotos} photos). Please upgrade your subscription.`
-        );
-      }
+    if (photoType !== 'payment_proof') {
+      const maxPhotos = ownerDoc.data()?.maxPhotos ?? 40; // Default Free tier: 40 photos
+      await assertPhotoQuota(ownerId, maxPhotos);
     }
 
     // 5. Generate secure objectKey under pending/
@@ -121,16 +141,26 @@ export class PhotosService {
     const { ownerId, objectKey, photoType, rentRecordId, uploadedBy } = params;
 
     // 1. Verify objectKey ownership pattern: pending/{ownerId}/{tenantId}/{uuid}.{ext}
+    // — strictly (no `..`, extra segments or odd characters), mirroring the
+    // avatar flow, so a crafted key can't point outside this owner's prefix.
     const expectedPrefix = `${STORAGE_PREFIX.PENDING}${ownerId}/`;
     if (!objectKey.startsWith(expectedPrefix)) {
       throw new AppError(403, 'Invalid or unauthorized object key');
     }
-
-    const segments = objectKey.split('/');
-    if (segments.length < 4) {
+    const rest = objectKey.slice(expectedPrefix.length);
+    if (!/^[A-Za-z0-9_-]{1,128}\/[0-9a-f-]{36}\.(webp|jpg)$/.test(rest)) {
       throw new AppError(400, 'Malformed object key structure');
     }
+
+    const segments = objectKey.split('/');
     const tenantId = segments[2];
+
+    // Re-check the plan quota at confirm: intents can be minted in parallel
+    // while the count is still below the limit.
+    if (photoType !== 'payment_proof') {
+      const ownerSnap = await adminDb.collection('owners').doc(ownerId).get();
+      await assertPhotoQuota(ownerId, ownerSnap.data()?.maxPhotos ?? 40);
+    }
 
     const bucket = env.B2_BUCKET;
 
@@ -249,6 +279,11 @@ export class PhotosService {
 
     // Authorization check
     if (callerRole === 'admin') {
+      // An admin claim alone isn't enough to open a resident's ID proof /
+      // evidence: the admin must be active and hold pg.manage (super passes).
+      if (!(await adminHasPermission(callerUid, ADMIN_PERMISSIONS.PG_MANAGE))) {
+        throw new AppError(403, 'You do not have permission to view resident photos', 'PERMISSION_DENIED');
+      }
       // Audit log mandatory for admin viewing user evidence
       await adminDb.collection('audit_logs').add({
         actorUid: callerUid,
@@ -267,6 +302,9 @@ export class PhotosService {
     } else if (callerRole === 'staff') {
       if (photo.ownerId !== callerOwnerId) {
         throw new AppError(403, 'Unauthorized photo access');
+      }
+      if (!(await staffCanHandlePhoto(callerUid, photo.photoType))) {
+        throw new AppError(403, 'You do not have permission to view this photo', 'PERMISSION_DENIED');
       }
     } else if (callerRole === 'tenant') {
       if (photo.tenantId !== callerUid) {

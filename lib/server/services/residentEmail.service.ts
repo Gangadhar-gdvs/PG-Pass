@@ -30,7 +30,7 @@ async function ownerGmailConnected(ownerId: string): Promise<boolean> {
  *
  * Recipient email is resolved in priority order:
  *   1. the email the owner entered on the tenant record (reaches non-app residents)
- *   2. a registered resident account's email (emailForPhone)
+ *   2. the email of the resident account LINKED to that stay (emailForTenant)
  * and sent FROM the owner's connected Gmail (so it comes from the PG), falling
  * back to the platform email service when Gmail isn't connected.
  *
@@ -41,12 +41,15 @@ async function ownerGmailConnected(ownerId: string): Promise<boolean> {
 /** Resolve the best email for a resident, given the tenant's stored email + phone. */
 async function resolveResidentEmail(
   tenantEmail: string | undefined,
-  phone: string | undefined
+  phone: string | undefined,
+  residentUid?: string | null
 ): Promise<string | null> {
   const direct = tenantEmail?.trim();
   if (direct && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(direct)) return direct.toLowerCase();
-  if (phone) {
-    const linked = await residentsService.emailForPhone(phone).catch(() => null);
+  // Only the account explicitly linked to the stay — never looked up by phone.
+  void phone;
+  if (residentUid) {
+    const linked = await residentsService.emailForTenant({ residentUid }).catch(() => null);
     if (linked) return linked;
   }
   return null;
@@ -75,12 +78,13 @@ export class ResidentEmailService {
     ownerId: string;
     tenantEmail?: string;
     tenantPhone?: string;
+    residentUid?: string | null;
     subject: string;
     html: string;
     fromName?: string;
   }): Promise<boolean> {
     try {
-      const to = await resolveResidentEmail(params.tenantEmail, params.tenantPhone);
+      const to = await resolveResidentEmail(params.tenantEmail, params.tenantPhone, params.residentUid);
       if (!to) return false;
       // Prefer the owner's Gmail so it comes from the PG; fall back to platform.
       // Pre-check connection (memoised) to avoid a per-recipient owner-doc read on
@@ -106,6 +110,7 @@ export class ResidentEmailService {
     ownerId: string;
     tenantEmail?: string;
     tenantPhone?: string;
+    residentUid?: string | null;
     tenantName: string;
     bedLabel?: string;
     roomNumber?: string;
@@ -121,6 +126,7 @@ export class ResidentEmailService {
       ownerId: params.ownerId,
       tenantEmail: params.tenantEmail,
       tenantPhone: params.tenantPhone,
+      residentUid: params.residentUid,
       fromName: pgName,
       subject: `Welcome to ${pgName}`,
       html: wrap(
@@ -139,6 +145,7 @@ export class ResidentEmailService {
     ownerId: string;
     tenantEmail?: string;
     tenantPhone?: string;
+    residentUid?: string | null;
     tenantName: string;
     period: string;
     receiptNumber?: number;
@@ -150,6 +157,7 @@ export class ResidentEmailService {
       ownerId: params.ownerId,
       tenantEmail: params.tenantEmail,
       tenantPhone: params.tenantPhone,
+      residentUid: params.residentUid,
       fromName: pgName,
       subject: `Rent receipt ${receiptNo} · ${pgName}`,
       html: wrap(
@@ -170,6 +178,7 @@ export class ResidentEmailService {
     ownerId: string;
     tenantEmail?: string;
     tenantPhone?: string;
+    residentUid?: string | null;
     tenantName: string;
     category: string;
     resolutionNote?: string;
@@ -179,6 +188,7 @@ export class ResidentEmailService {
       ownerId: params.ownerId,
       tenantEmail: params.tenantEmail,
       tenantPhone: params.tenantPhone,
+      residentUid: params.residentUid,
       fromName: pgName,
       subject: `Maintenance resolved · ${pgName}`,
       html: wrap(
@@ -198,6 +208,7 @@ export class ResidentEmailService {
     ownerId: string;
     tenantEmail?: string;
     tenantPhone?: string;
+    residentUid?: string | null;
     pgName: string;
     title: string;
     body: string;
@@ -206,6 +217,7 @@ export class ResidentEmailService {
       ownerId: params.ownerId,
       tenantEmail: params.tenantEmail,
       tenantPhone: params.tenantPhone,
+      residentUid: params.residentUid,
       fromName: params.pgName,
       subject: `${params.title} · ${params.pgName}`,
       html: wrap(

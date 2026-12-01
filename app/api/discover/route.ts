@@ -11,8 +11,13 @@ export const GET = withErrorHandler(
       const city = url.searchParams.get('city') || undefined;
       const q = url.searchParams.get('q') || undefined;
       const listings = await discoveryService.search({ city, q });
-      return NextResponse.json({ listings });
+      const res = NextResponse.json({ listings });
+      // Public, non-personal data: let the CDN absorb repeat searches so a
+      // scraper can't burn the free Firestore read quota (~60 reads/search).
+      res.headers.set('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=600');
+      return res;
     },
-    { tier: 'sensitive', key: 'ip', maxRequests: 60, windowSeconds: 60 }
+    // In-memory limiter: the Firestore-backed tier costs a write per call.
+    { tier: 'standard', key: 'ip', maxRequests: 60, windowSeconds: 60 }
   )
 );

@@ -6,7 +6,12 @@ import { z } from 'zod';
 
 const logPayloadSchema = z.object({
   level: z.enum(['info', 'warn', 'error']).default('error'),
-  source: z.enum(['client', 'server']).default('client'),
+  // Anonymous callers can only ever write CLIENT logs — a forged 'server'
+  // entry would masquerade as a backend failure in the admin error dashboard.
+  source: z
+    .enum(['client', 'server'])
+    .default('client')
+    .transform(() => 'client' as const),
   message: z.string().max(2000),
   code: z.string().max(100).optional(),
   route: z.string().max(300).optional(),

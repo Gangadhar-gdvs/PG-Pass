@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { useBeds } from '@/hooks/useBeds';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost } from '@/lib/client/api';
-import { LoadError } from '@/components/ui/load-error';
+import { LoadError, NoAccess } from '@/components/ui/load-error';
 import { formatCurrency, formatDateIN, errorMessage, telHref } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/avatar';
@@ -20,7 +21,8 @@ import toast from 'react-hot-toast';
 import type { GuestStay, Bed } from '@/types';
 
 export default function GuestsPage() {
-  const { ownerId, properties, selectedPropertyId } = useOwnerSession();
+  const { ownerId, properties, selectedPropertyId, role } = useOwnerSession();
+  const [askConfirm, confirmDialog] = useConfirm();
   const propertyFilter = properties.length > 1 ? selectedPropertyId : undefined;
   const { beds } = useBeds(ownerId, propertyFilter);
 
@@ -32,7 +34,7 @@ export default function GuestsPage() {
 
   // Loads (re-running per tab) through the shared hook so a failed load shows an
   // error + Retry instead of a silently-empty guest list.
-  const { data, loading, error, reload } = useAsyncData(
+  const { data, loading, error, denied, deniedCode, reload } = useAsyncData(
     () => fetchJson<{ guests?: GuestStay[] }>(`/api/guests?status=${tab}`),
     [ownerId, tab],
     { enabled: !!ownerId }
@@ -42,6 +44,13 @@ export default function GuestsPage() {
 
   const checkout = async (id: string) => {
     if (busyId) return;
+    const ok = await askConfirm({
+      title: 'Check out this guest?',
+      message: 'The bed will be freed and the stay’s bill finalised.',
+      confirmLabel: 'Check out',
+      tone: 'default',
+    });
+    if (!ok) return;
     setBusyId(id);
     try {
       await apiPost(`/api/guests/${id}/checkout`);
@@ -60,24 +69,34 @@ export default function GuestsPage() {
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <PageHeader
         icon="bed-teal"
         tint="mint"
         title="Guests"
         subtitle="Short stays — check in & out in seconds."
         actions={
-          <Button
-            onClick={() => {
-              if (vacantBeds.length === 0) return toast.error('No vacant bed available');
-              setBedToCheckIn(vacantBeds[0]);
-            }}
-          >
-            <UserPlus className="h-4 w-4" /> Check in
-          </Button>
+          denied ? undefined : (
+            <Button
+              onClick={() => {
+                if (vacantBeds.length === 0) return toast.error('No vacant bed available');
+                setBedToCheckIn(vacantBeds[0]);
+              }}
+            >
+              <UserPlus className="h-4 w-4" /> Check in
+            </Button>
+          )
         }
       />
 
-      {error ? (
+      {denied ? (
+        <NoAccess
+          what="guest stays"
+          permission="Guests"
+          featureDisabled={deniedCode === 'FEATURE_DISABLED'}
+          isOwner={role !== 'staff'}
+        />
+      ) : error ? (
         <LoadError message={error} onRetry={reload} />
       ) : (
         <>

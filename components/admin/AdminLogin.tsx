@@ -2,6 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { isPathBasedAdmin } from './adminHref';
 import { ArrowRight, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { Icon3D } from '@/components/brand/Icon3D';
@@ -41,6 +43,7 @@ export function AdminLogin({
   onSubmit: (e: React.FormEvent) => void;
   onLogout: () => void;
 }) {
+  const onMainHost = isPathBasedAdmin(usePathname());
   return (
     <div className="theme-admin min-h-[100dvh] w-full overflow-x-clip text-ink">
       <div
@@ -126,13 +129,17 @@ export function AdminLogin({
                   description="You are signed in, but this account is not an authorized administrator. The admin console is restricted to provisioned admin accounts."
                   className="mt-4 text-left"
                 >
-                  <div className="grid grid-cols-2 divide-x divide-white/70">
-                    <Link
-                      href="/dashboard"
-                      className="flex min-h-11 items-center justify-center px-3 text-center text-[13px] font-bold text-brand-700 transition-colors hover:bg-white/50"
-                    >
-                      Go to Owner Dashboard
-                    </Link>
+                  <div className={`grid ${onMainHost ? 'grid-cols-2' : 'grid-cols-1'} divide-x divide-white/70`}>
+                    {/* On the separate admin host /dashboard would be rewritten
+                        into the admin console (404) — only offer it path-based. */}
+                    {onMainHost && (
+                      <Link
+                        href="/dashboard"
+                        className="flex min-h-11 items-center justify-center px-3 text-center text-[13px] font-bold text-brand-700 transition-colors hover:bg-white/50"
+                      >
+                        Go to Owner Dashboard
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={onLogout}

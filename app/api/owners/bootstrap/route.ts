@@ -7,6 +7,8 @@ import { tenantsService } from '@/lib/server/services/tenants.service';
 import { rentService } from '@/lib/server/services/rent.service';
 import { summaryService } from '@/lib/server/services/summary.service';
 import { errorMessage, getCurrentPeriod } from '@/lib/utils';
+import { getStaffPermissions } from '@/lib/server/auth/entitlements';
+import { STAFF_PERMISSIONS } from '@/lib/constants/permissions';
 
 /**
  * Isolate non-profile bootstrap sub-queries so a missing or still-building
@@ -45,11 +47,26 @@ export const GET = withErrorHandler(
       const period = req.nextUrl.searchParams.get('period') || getCurrentPeriod();
       const propertyId = req.nextUrl.searchParams.get('propertyId') || undefined;
 
+      // Residents (incl. their pass tokens + phones) and rent records only for
+      // owners and staff holding manage_tenants|collect_rent — the same gate as
+      // /api/tenants and the Firestore rules. Others get them omitted (the
+      // client's listeners then show the existing "no access" state).
+      let canSeeResidents = ctx.auth.role !== 'staff';
+      if (!canSeeResidents) {
+        const perms = await getStaffPermissions(ctx.auth.uid);
+        canSeeResidents =
+          perms.includes(STAFF_PERMISSIONS.MANAGE_TENANTS) || perms.includes(STAFF_PERMISSIONS.COLLECT_RENT);
+      }
+
       const [profile, beds, tenants, rentRecords, summary] = await Promise.all([
-        ownersService.getProfile(ownerId),
+        ownersService.getClientProfile(ownerId),
         degradeSubQuery('listBeds', bedsService.listBeds(ownerId, 100)),
-        degradeSubQuery('listTenants', tenantsService.listTenants(ownerId, false, 100)),
-        degradeSubQuery('listRentRecords', rentService.listRentRecords(ownerId, period, undefined, 100)),
+        canSeeResidents
+          ? degradeSubQuery('listTenants', tenantsService.listTenants(ownerId, false, 100))
+          : Promise.resolve(undefined),
+        canSeeResidents
+          ? degradeSubQuery('listRentRecords', rentService.listRentRecords(ownerId, period, undefined, 100))
+          : Promise.resolve(undefined),
         summaryService.getOwnerSummary(ownerId, propertyId).catch(() => null),
       ]);
 

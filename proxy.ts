@@ -28,6 +28,7 @@ const PROTECTED_PREFIXES = [
   '/profile',
   '/utilities',
   '/inventory',
+  '/requests',
 ];
 
 // Normalize a hostname: strip protocol, path, port, a leading `www.`, trailing
@@ -38,7 +39,7 @@ function normalizeHost(value: string | null | undefined): string {
   let h = (value || '').trim().toLowerCase();
   h = h.replace(/^https?:\/\//, ''); // strip protocol if the env included it
   h = h.split('/')[0]; // strip any path/trailing slash
-  h = h.split(',')[0].trim(); // first of an x-forwarded-host list
+  h = h.split(',')[0].trim(); // first of an x-forwarded-host list / ADMIN_HOST entry
   h = h.split(':')[0]; // strip port
   h = h.replace(/^www\./, ''); // treat www. and apex as the same site
   return h;
@@ -50,6 +51,20 @@ function normalizeHost(value: string | null | undefined): string {
 // console and the normal app is hidden. When UNSET, admin stays at `/admin` on
 // the single host (path-based) — so local dev + a single deploy still work.
 const ADMIN_HOST = normalizeHost(process.env.ADMIN_HOST);
+
+// Every hostname that serves the admin console. ADMIN_HOST may list several
+// (comma-separated). On a Vercel admin deployment the per-deployment and branch
+// URLs (VERCEL_URL / VERCEL_BRANCH_URL — what the Vercel dashboard links to)
+// belong to that same deployment, so they open the admin console too; without
+// this they showed the landing page and sent /admin to the owner login.
+const ADMIN_HOSTS = new Set(
+  [
+    ...(process.env.ADMIN_HOST || '').split(','),
+    ...(ADMIN_HOST ? [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL] : []),
+  ]
+    .map((h) => normalizeHost(h))
+    .filter(Boolean)
+);
 
 // Visited-before marker (1 year) — drives "first visit → landing, after → login".
 const VISITED_COOKIE = 'pgp_seen';
@@ -73,7 +88,7 @@ export function proxy(request: NextRequest) {
           Boolean
         );
   const host = hostOf(request);
-  const isAdminHost = ADMIN_HOST !== '' && host === ADMIN_HOST;
+  const isAdminHost = ADMIN_HOSTS.has(host);
 
   // 0. HOSTNAME ROUTING (separate admin URL).
   if (isAdminHost) {
@@ -86,8 +101,11 @@ export function proxy(request: NextRequest) {
     // credentials…" spinner — i.e. the login form never appears. (The matcher
     // already skips `_next/static`, but RSC/data + other `_next/*` requests still
     // reach here and must be passed through untouched.)
+    // Segment-exact: '/admins' (the Admins page on this host) must NOT be
+    // mistaken for the '/admin' prefix — that left it un-rewritten → 404.
+    const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
     if (
-      !pathname.startsWith('/admin') &&
+      !isAdminPath &&
       !pathname.startsWith('/api') &&
       !pathname.startsWith('/_next')
     ) {
@@ -97,8 +115,13 @@ export function proxy(request: NextRequest) {
     }
   } else if (ADMIN_HOST !== '' && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
     // Admin host IS configured but this request is on the MAIN host — the admin
-    // console must only be reachable via the admin host. Send them to the app login.
-    return NextResponse.redirect(new URL('/login', request.url));
+    // console must only be reachable via the admin host. Send them THERE (it
+    // used to land on the owner/staff login, which looked like a broken link).
+    // Keep the deep link: /admin/pgs/<id>?pgp_u=1 → https://<admin host>/pgs/<id>?pgp_u=1
+    const sub = pathname.replace(/^\/admin/, '') || '/';
+    return NextResponse.redirect(
+      new URL(`${request.nextUrl.protocol}//${ADMIN_HOST}${sub}${request.nextUrl.search}`)
+    );
   }
 
   // 1a. ROOT FLOW: first-ever visit → landing; returning → login (or dashboard if
@@ -109,6 +132,20 @@ export function proxy(request: NextRequest) {
     // uses /?home) bypasses the returning-visitor redirect — otherwise clicking
     // "Back to Home" just bounced straight back to /login.
     const wantsLanding = request.nextUrl.searchParams.has('home');
+    // Already signed in (installed-app launch / returning user) → straight to
+    // that panel's home instead of the login form. Presence check only — the
+    // destination layouts verify the session server-side (an expired cookie just
+    // ends up on login, as before).
+    if (!wantsLanding) {
+      const hasPanelCookie = (panel: 'owner' | 'resident') =>
+        PANEL_SLOTS.some((slot) => !!request.cookies.get(getPanelCookieNames(panel, slot).session)?.value);
+      if (hasPanelCookie('owner')) {
+        return withSecurity(request, NextResponse.redirect(new URL('/dashboard', request.url)));
+      }
+      if (hasPanelCookie('resident')) {
+        return withSecurity(request, NextResponse.redirect(new URL('/resident/home', request.url)));
+      }
+    }
     if (seen && !wantsLanding) {
       // Returning visitor → skip the landing page and go to login. The login
       // page forwards an already-authenticated session to the correct dashboard

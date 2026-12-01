@@ -31,7 +31,8 @@ vi.mock('@/lib/server/firebase-admin', async () => {
 });
 
 vi.mock('@/lib/server/services/owners.service', () => ({
-  ownersService: { getProfile: mocks.getProfile },
+  // The route serves the client-safe profile DTO; same mock drives both.
+  ownersService: { getProfile: mocks.getProfile, getClientProfile: mocks.getProfile },
 }));
 
 vi.mock('@/lib/server/services/beds.service', () => ({

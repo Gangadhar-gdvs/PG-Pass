@@ -57,12 +57,13 @@ export const POST = withErrorHandler(
         // per-recipient latency pile-up that could time the request out.
         await Promise.allSettled(
           (targets as NonNullable<(typeof targets)[number]>[]).map(async (tenant) => {
-            const uid = tenant.phone ? await residentsService.uidForPhone(tenant.phone) : null;
+            const uid = await residentsService.uidForTenant(tenant);
             // Email reaches residents who never installed the app, too.
             await residentEmailService.notice({
               ownerId,
               tenantEmail: tenant.email,
               tenantPhone: tenant.phone,
+              residentUid: tenant.residentUid,
               pgName,
               title: parsed.title,
               body: parsed.body,
