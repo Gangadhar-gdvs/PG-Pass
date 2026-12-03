@@ -149,7 +149,7 @@ export class JoinRequestsService {
       type: 'join_request',
       title: 'New join request',
       body: `${doc.residentName} wants to join ${listing.pgName}.`,
-      url: '/requests',
+      url: `/requests?id=${encodeURIComponent(id)}`,
       ownerId: listing.ownerId,
     });
     return { id, status: 'pending' as const };
@@ -215,7 +215,7 @@ export class JoinRequestsService {
       type: 'join_request',
       title: 'Join request withdrawn',
       body: `${r.residentName} withdrew their request.`,
-      url: '/requests',
+      url: `/requests?id=${encodeURIComponent(id)}`,
       ownerId: r.ownerId,
     });
   }
@@ -261,7 +261,7 @@ export class JoinRequestsService {
       type: 'join_request',
       title: `${pg} accepted your request`,
       body: 'Chat with the owner to agree on your room, rent and move-in date.',
-      url: '/resident/requests',
+      url: `/resident/requests?id=${encodeURIComponent(id)}`,
     });
     await recordEvent({
       category: 'discovery',
@@ -287,7 +287,7 @@ export class JoinRequestsService {
       type: 'join_request',
       title: `${pg} can’t take your request`,
       body: clean || 'The owner declined this request. You can look for another PG.',
-      url: '/resident/requests',
+      url: `/resident/requests?id=${encodeURIComponent(id)}`,
     });
     await recordEvent({
       category: 'discovery',
@@ -381,14 +381,14 @@ export class JoinRequestsService {
           type: 'join_request',
           title: `New message from ${await safeName(this.pgName(r.propertyId))}`,
           body: clean.slice(0, 140),
-          url: '/resident/requests',
+          url: `/resident/requests?id=${encodeURIComponent(id)}`,
         });
       } else {
         await userNotificationsService.createForUser(r.ownerId, 'owner', {
           type: 'join_request',
           title: `New message from ${r.residentName}`,
           body: clean.slice(0, 140),
-          url: '/requests',
+          url: `/requests?id=${encodeURIComponent(id)}`,
           ownerId: r.ownerId,
         });
       }

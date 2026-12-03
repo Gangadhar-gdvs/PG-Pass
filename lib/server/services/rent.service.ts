@@ -369,14 +369,14 @@ export class RentService {
       await pushService.sendToUser(uid, {
         title,
         body,
-        url: '/resident/notifications',
+        url: `/resident/tenancy/${record.tenantId}`,
         tag: `rent-${record.id}`,
       });
       await userNotificationsService.createForUser(uid, 'resident', {
         type: 'rent_paid',
         title,
         body,
-        url: '/resident/notifications',
+        url: `/resident/tenancy/${record.tenantId}`,
         ownerId: record.ownerId,
         metadata: { rentId: record.id, period: record.period },
       });

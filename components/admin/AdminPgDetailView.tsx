@@ -371,7 +371,7 @@ function PgDetail({ ownerId }: { ownerId: string }) {
           className="px-1"
           action={
             <Link href={adminHref('/residents')} className="shrink-0 text-[13px] font-bold text-brand-700">
-              All residents
+              Search all residents
             </Link>
           }
         />

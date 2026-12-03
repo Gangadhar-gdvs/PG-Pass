@@ -16,6 +16,8 @@ import { LoadError } from '@/components/ui/load-error';
 import { PageHeader } from '@/components/ui/dashboard-kit';
 import { IconBubble } from '@/components/brand/Icon3D';
 import { useAdmin, AdminGate, AdminNoAccess } from '@/components/admin/AdminContext';
+import { adminHref } from '@/components/admin/adminHref';
+import Link from 'next/link';
 
 /** `/admin/upgrades` — pending SaaS plan upgrades (direct UPI UTR settlements). */
 export default function AdminUpgradesPage() {
@@ -85,7 +87,17 @@ function UpgradeRequests() {
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[15px] font-bold text-ink">
-                      Owner ID: <span className="font-mono text-[13px]">{req.ownerId?.slice(0, 8)}...</span>
+                      Owner ID:{' '}
+                      {req.ownerId ? (
+                        <Link
+                          href={adminHref(`/pgs/${encodeURIComponent(req.ownerId)}`)}
+                          className="font-mono text-[13px] font-bold text-brand-700 underline-offset-2 hover:underline"
+                        >
+                          {req.ownerId.slice(0, 8)}… open PG
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-[13px]">—</span>
+                      )}
                     </span>
                     <Badge variant="brand" className="capitalize">
                       {req.requestedPlan} ({req.billingCycle})

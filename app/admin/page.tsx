@@ -158,13 +158,14 @@ function OverviewBody() {
         <div className="relative z-10 stagger grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <StatTile icon="house" tint="violet" label="Total PGs" value={fmtCount(stats?.platformTotalPgs)} href={pgsHref} />
           <StatTile icon="users" tint="sky" label="Active Residents" value={fmtCount(stats?.platformTotalResidents)} href={residentsHref} />
-          <StatTile icon="bed-teal" tint="mint" label="Total Beds" value={fmtCount(stats?.platformTotalBeds)} href={pgsHref} />
+          {/* No platform beds / revenue page exists — no arrow rather than a
+              misleading one (both used to open the PG directory). */}
+          <StatTile icon="bed-teal" tint="mint" label="Total Beds" value={fmtCount(stats?.platformTotalBeds)} />
           <StatTile
             icon="wallet-orange"
             tint="peach"
             label="Loaded Volume"
             value={formatCurrency(stats?.platformTotalVolume || 0)}
-            href={pgsHref}
           />
         </div>
       )}
@@ -197,7 +198,7 @@ function OverviewBody() {
             allPgs={allPgs}
           />
         )}
-        <QuickActionGrid actions={quickActions} columns={qaColumns} href={pgsHref} />
+        <QuickActionGrid actions={quickActions} columns={qaColumns} />
       </div>
 
       {/* Bottom overview row: Recent PGs + Platform Queue */}

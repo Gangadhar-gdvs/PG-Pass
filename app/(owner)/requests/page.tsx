@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { MessageCircle, Phone, Check, X, Copy, BedDouble, CalendarDays } from 'lucide-react';
 import { useOwnerSession } from '@/hooks/useOwner';
@@ -49,7 +50,16 @@ function ago(iso: string | null): string {
  * Flow: New → Accept (opens a private chat; nothing is allocated) → agree on
  * the room → Confirm room (creates the stay, linked to the resident's account).
  */
+/** `?id=<requestId>` (from a notification) opens that request directly. */
 export default function JoinRequestsPage() {
+  return (
+    <Suspense fallback={<ListSkeleton rows={3} />}>
+      <JoinRequestsContent />
+    </Suspense>
+  );
+}
+
+function JoinRequestsContent() {
   const { role } = useOwnerSession();
   const isOwner = role !== 'staff';
   const [askConfirm, confirmDialog] = useConfirm();
@@ -67,6 +77,22 @@ export default function JoinRequestsPage() {
   const pending = requests.filter((r) => r.status === 'pending');
   const talking = requests.filter((r) => r.status === 'accepted');
   const selected = requests.find((r) => r.id === openId) || null;
+
+  // Deep link from a notification: open that request (look in Closed too).
+  const deepId = useSearchParams().get('id');
+  const [deepHandled, setDeepHandled] = useState<string | null>(null);
+  if (deepId && deepHandled !== deepId && !loading && data) {
+    if (requests.some((r) => r.id === deepId)) {
+      setDeepHandled(deepId);
+      setOpenId(deepId);
+      setMode('chat');
+      setConfirmed(null);
+    } else if (tab === 'open') {
+      setTab('closed');
+    } else {
+      setDeepHandled(deepId);
+    }
+  }
 
   const openDrawer = (id: string, m: Mode = 'chat') => {
     setOpenId(id);

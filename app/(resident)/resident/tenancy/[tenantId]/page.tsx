@@ -367,8 +367,9 @@ export default function TenancyDetail() {
             bare
             actions={[
               {
-                label: 'Pay Rent & Bills',
-                description: 'Rent status & dues',
+                // Payment (UPI + proof) happens on the PG's pass link; here it's status.
+                label: 'Rent & Bills',
+                description: 'Status & dues — pay via your PG pass link',
                 icon: 'wallet',
                 tint: 'violet',
                 onClick: () => scrollToSection('rent-status'),

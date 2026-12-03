@@ -1,10 +1,11 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Bed, RentRecord } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import { Send, Mail, CalendarDays } from 'lucide-react';
-import { DonutChart, SectionCard, StatTile } from '@/components/ui/dashboard-kit';
+import { ArrowDot, DonutChart, SectionCard, StatTile } from '@/components/ui/dashboard-kit';
 import { IconBubble, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 import { Button } from '@/components/ui/button';
 
@@ -31,6 +32,9 @@ interface StatsBarProps {
   summary?: DashboardSummary | null;
   /** Label for the selected billing period chip ("This Month", "Oct 2026"). */
   periodLabel?: string;
+  /** `/beds` when the viewer may open Rooms & Beds — rows then link to the
+   *  matching filtered bed view (paid / due / vacant / to verify). */
+  bedsHref?: string;
   /** Staff without resident/rent access: money rows show "—". */
   restricted?: boolean;
 }
@@ -199,15 +203,17 @@ function OverviewRow({
   label,
   value,
   sub,
+  href,
 }: {
   icon: Icon3DName;
   tint: Tint;
   label: string;
   value: React.ReactNode;
   sub?: string;
+  href?: string;
 }) {
-  return (
-    <div className="flex items-center gap-2.5 py-1">
+  const row = (
+    <div className={`flex items-center gap-2.5 py-1 ${href ? 'press rounded-xl' : ''}`}>
       <IconBubble icon={icon} tint={tint} size={32} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -216,7 +222,15 @@ function OverviewRow({
         </div>
         {sub && <div className="text-[11px] font-medium text-muted">{sub}</div>}
       </div>
+      {href && <ArrowDot size="sm" />}
     </div>
+  );
+  return href ? (
+    <Link href={href} className="-mx-1 block min-h-11 rounded-xl px-1 hover:bg-white/50" aria-label={`${label}: open in Rooms & Beds`}>
+      {row}
+    </Link>
+  ) : (
+    row
   );
 }
 
@@ -229,7 +243,9 @@ export function StatsBar({
   summary,
   periodLabel = 'This Month',
   restricted = false,
+  bedsHref,
 }: StatsBarProps) {
+  const to = (status: string) => (bedsHref ? `${bedsHref}?status=${status}` : undefined);
   const {
     totalBeds,
     occupiedBeds,
@@ -259,9 +275,16 @@ export function StatsBar({
       <div className="flex flex-col items-center gap-4 @xs:flex-row">
         <div className="flex shrink-0 flex-col items-center gap-2.5">
           <DonutChart percent={occupancyRate} size={104} stroke={13} sublabel="Occupancy" />
-          <span className="chip font-mono-numbers font-bold">
-            {occupiedBeds} / {totalBeds} occupied
-          </span>
+          {bedsHref ? (
+            <Link href={bedsHref} className="chip min-h-9 font-mono-numbers font-bold press">
+              {occupiedBeds} / {totalBeds} occupied
+              <ArrowDot size="sm" />
+            </Link>
+          ) : (
+            <span className="chip font-mono-numbers font-bold">
+              {occupiedBeds} / {totalBeds} occupied
+            </span>
+          )}
         </div>
         <div className="w-full min-w-0 flex-1 @xs:border-l @xs:border-line @xs:pl-4">
           <OverviewRow
@@ -270,6 +293,7 @@ export function StatsBar({
             label="Total Collection"
             value={restricted ? '—' : formatCurrency(totalCollected)}
             sub={restricted ? 'Hidden for your account' : `${paidCount} paid · ${collectRate}% collected`}
+            href={restricted ? undefined : to('paid')}
           />
           <OverviewRow
             icon="alert"
@@ -277,10 +301,17 @@ export function StatsBar({
             label="Pending Dues"
             value={restricted ? '—' : formatCurrency(totalPending)}
             sub={restricted ? 'Hidden for your account' : `${pendingCount} due`}
+            href={restricted ? undefined : to('pending')}
           />
-          <OverviewRow icon="bed" tint="sky" label="Vacant Beds" value={vacantBeds} />
+          <OverviewRow icon="bed" tint="sky" label="Vacant Beds" value={vacantBeds} href={to('vacant')} />
           {verifyCount > 0 && (
-            <OverviewRow icon="doc" tint="violet" label="Proofs to verify" value={verifyCount} />
+            <OverviewRow
+              icon="doc"
+              tint="violet"
+              label="Proofs to verify"
+              value={verifyCount}
+              href={restricted ? undefined : to('verify')}
+            />
           )}
         </div>
       </div>

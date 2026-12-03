@@ -371,7 +371,8 @@ export default function OwnerDashboardPage() {
         inventoryHref={canBedsPage ? '/beds' : undefined}
         residentsHref={canPage('/tenants') ? '/tenants' : undefined}
         restricted={noResidentAccess}
-        collectionHref={canPage('/analytics') ? '/analytics' : undefined}
+        // "This Month" = this month's collections → the paid beds of this month.
+        collectionHref={canBedsPage ? '/beds?status=paid' : undefined}
       />
 
       {/* Residents asking to join — the full flow lives on /requests */}
@@ -417,8 +418,11 @@ export default function OwnerDashboardPage() {
         >
           {showDefaulters && (
             <ul className="divide-y divide-white/80">
-              {defaulters.slice(0, 10).map((d) => (
-                <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              {defaulters.slice(0, 10).map((d) => {
+                // Rent records link to the RESIDENT — find their bed via bed.tenantId.
+                const bed = canBedsPage ? beds.find((b) => b.tenantId === d.tenantId) : undefined;
+                const rowInner = (
+                  <>
                   <div className="min-w-0">
                     <div className="truncate text-[13.5px] font-bold text-ink">
                       {d.tenantName || 'Resident'}{' '}
@@ -432,8 +436,23 @@ export default function OwnerDashboardPage() {
                   <span className="shrink-0 font-mono-numbers text-sm font-extrabold text-danger-ink">
                     {formatCurrency(d.outstandingPaise / 100)}
                   </span>
-                </li>
-              ))}
+                  </>
+                );
+                return (
+                  <li key={d.id}>
+                    {bed ? (
+                      <Link
+                        href={`/beds?bed=${encodeURIComponent(bed.id)}`}
+                        className="flex items-center justify-between gap-3 px-4 py-3 press hover:bg-white/40"
+                      >
+                        {rowInner}
+                      </Link>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3 px-4 py-3">{rowInner}</div>
+                    )}
+                  </li>
+                );
+              })}
               {defaulters.length > 10 && (
                 <li className="px-4 py-2.5 text-xs font-semibold text-danger-ink">+{defaulters.length - 10} more…</li>
               )}
@@ -483,6 +502,7 @@ export default function OwnerDashboardPage() {
           emailReminding={emailReminding}
           summary={summary}
           periodLabel="This Month"
+          bedsHref={canBedsPage ? '/beds' : undefined}
         />
         <QuickActionGrid actions={quickActions} title="Quick Actions" icon="star" columns={3} />
       </div>

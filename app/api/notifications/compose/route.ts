@@ -76,14 +76,14 @@ export const POST = withErrorHandler(
               type: 'custom',
               title: parsed.title,
               body: parsed.body,
-              url: '/resident/notifications',
+              url: `/resident/tenancy/${tenant.id}`,
               ownerId,
             });
             await pushService
               .sendToUser(uid, {
                 title: parsed.title,
                 body: parsed.body,
-                url: '/resident/notifications',
+                url: `/resident/tenancy/${tenant.id}`,
               })
               .catch(() => {});
             sent++;

@@ -18,6 +18,7 @@ import { formatCurrency, ownerPlanTier, errorMessage } from '@/lib/utils';
 import { apiGet } from '@/lib/client/api';
 import type { Owner } from '@/types';
 import { Check, ChevronRight, LogOut, Pencil, Plus } from 'lucide-react';
+import { canAccessPage } from '@/lib/constants/navAccess';
 
 interface Summary {
   totalBeds: number;
@@ -33,7 +34,10 @@ const PLAN_LABEL: Record<string, string> = { free: 'Free', growth: 'Growth', pro
 
 /** Owner / staff profile: identity, photo, PG details, rent rules, plan, properties. */
 export default function ProfilePage() {
-  const { role, slot, email, phoneNumber, properties, selectedPropertyId, setSelectedPropertyId } = useOwnerSession();
+  const { role, slot, email, phoneNumber, properties, selectedPropertyId, setSelectedPropertyId, permissions } =
+    useOwnerSession();
+  // Only link a tile to a page this account can open (staff permissions).
+  const linkIf = (href: string) => (canAccessPage(href.split('?')[0], role, permissions) ? href : undefined);
   const { user, logout } = useAuth({ panel: 'owner', slot: slot ?? 0 });
   const isStaff = role === 'staff';
   const avatarUrl = useOwnerAvatarUrl(!isStaff);
@@ -160,10 +164,17 @@ export default function ProfilePage() {
       {/* Occupancy */}
       {summary && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile icon="bed" tint="sky" label="Total Beds" value={summary.totalBeds} href="/beds" />
-          <StatTile icon="users" tint="violet" label="Occupied" value={summary.occupiedBeds} href="/tenants" />
-          <StatTile icon="house" tint="slate" label="Vacant" value={summary.vacantBeds} href="/beds?status=vacant" />
-          <StatTile icon="chart" tint="mint" label="Occupancy" value={`${Math.round(summary.occupancyRate)}%`} href="/analytics" />
+          <StatTile icon="bed" tint="sky" label="Total Beds" value={summary.totalBeds} href={linkIf('/beds')} />
+          {/* Occupied = the people in those beds → the residents directory. */}
+          <StatTile icon="users" tint="violet" label="Occupied" value={summary.occupiedBeds} href={linkIf('/tenants')} />
+          <StatTile icon="house" tint="slate" label="Vacant" value={summary.vacantBeds} href={linkIf('/beds?status=vacant')} />
+          <StatTile
+            icon="chart"
+            tint="mint"
+            label="Occupancy"
+            value={`${Math.round(summary.occupancyRate)}%`}
+            href={linkIf('/analytics')}
+          />
         </div>
       )}
 

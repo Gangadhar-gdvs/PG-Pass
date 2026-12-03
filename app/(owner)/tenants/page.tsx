@@ -26,9 +26,12 @@ import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SearchInput } from '@/components/ui/input';
 import { ListSkeleton, StatGridSkeleton } from '@/components/ui/skeletons';
-import { InfoBanner, PageHeader, SectionCard, StatTile } from '@/components/ui/dashboard-kit';
+import { ArrowDot, InfoBanner, PageHeader, SectionCard, StatTile } from '@/components/ui/dashboard-kit';
 import toast from 'react-hot-toast';
 import { copyText } from '@/lib/client/clipboard';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { canAccessPage } from '@/lib/constants/navAccess';
 
 /* Round icon links (call / open portal / WhatsApp). Mobile keeps the 44px
    touch target; desktop table rows use a tighter 36px. */
@@ -65,7 +68,13 @@ const moveInLabel = (t: Tenant) =>
     : '—';
 
 export default function TenantsPage() {
-  const { ownerId, properties, selectedPropertyId, role } = useOwnerSession();
+  const { ownerId, properties, selectedPropertyId, role, permissions } = useOwnerSession();
+  const router = useRouter();
+  // A current resident opens their bed (drawer: rent, documents, vacate…) on
+  // Rooms & Beds — there was no way to open a resident from this directory.
+  const canBeds = canAccessPage('/beds', role, permissions);
+  const bedHrefFor = (t: { bedId?: string; moveOutDate?: string | null; deletedAt?: unknown }) =>
+    canBeds && t.bedId && !t.moveOutDate && !t.deletedAt ? `/beds?bed=${encodeURIComponent(t.bedId)}` : null;
   const propertyFilter = properties.length > 1 ? selectedPropertyId : undefined;
   const { tenants, loading, error } = useTenants(ownerId, propertyFilter);
   // CSV export is owner-only on the server (/api/reports/export).
@@ -352,10 +361,18 @@ export default function TenantsPage() {
                   </div>
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    <span className="chip font-mono-numbers">
-                      <BedDouble className="h-3.5 w-3.5" />
-                      {t.bedLabel || 'Bed'}
-                    </span>
+                    {bedHrefFor(t) ? (
+                      <Link href={bedHrefFor(t)!} className="chip min-h-9 font-mono-numbers press">
+                        <BedDouble className="h-3.5 w-3.5" />
+                        {t.bedLabel || 'Bed'}
+                        <ArrowDot size="sm" />
+                      </Link>
+                    ) : (
+                      <span className="chip font-mono-numbers">
+                        <BedDouble className="h-3.5 w-3.5" />
+                        {t.bedLabel || 'Bed'}
+                      </span>
+                    )}
                     <span className="chip">
                       <CalendarDays className="h-3.5 w-3.5" />
                       Moved in {moveInLabel(t)}
@@ -399,6 +416,10 @@ export default function TenantsPage() {
               columns={columns}
               data={pagedTenants}
               keyExtractor={(t) => t.id}
+              onRowClick={(t) => {
+                const href = bedHrefFor(t);
+                if (href) router.push(href);
+              }}
             />
           </div>
 

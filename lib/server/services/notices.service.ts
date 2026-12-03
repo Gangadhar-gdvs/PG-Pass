@@ -81,7 +81,7 @@ export class NoticesService {
    */
   private async fanOutNotifications(notice: Notice): Promise<void> {
     try {
-      const targets: Array<{ uid: string; role: 'resident' | 'staff' }> = [];
+      const targets: Array<{ uid: string; role: 'resident' | 'staff'; url?: string }> = [];
 
       if (notice.audience === 'all' || notice.audience === 'residents') {
         const tenants = await tenantsService.listAllActiveTenants(notice.ownerId);
@@ -109,7 +109,11 @@ export class NoticesService {
         const uids = await Promise.all(
           scoped.map((t) => residentsService.uidForTenant(t))
         );
-        for (const uid of uids) if (uid) targets.push({ uid, role: 'resident' });
+        // Each resident's notice opens THEIR stay (where notices are listed) —
+        // not the notifications page they tapped it from.
+        uids.forEach((uid, i) => {
+          if (uid) targets.push({ uid, role: 'resident', url: `/resident/tenancy/${scoped[i].id}` });
+        });
       }
 
       if (notice.audience === 'all' || notice.audience === 'staff') {
@@ -121,14 +125,13 @@ export class NoticesService {
       const seen = new Set<string>();
       const unique = targets.filter((t) => (seen.has(t.uid) ? false : (seen.add(t.uid), true))).slice(0, 500);
 
-      const url = '/resident/notifications';
       await Promise.allSettled(
         unique.map(async (t) => {
           await userNotificationsService.createForUser(t.uid, t.role, {
             type: 'notice',
             title: notice.title,
             body: notice.body,
-            url: t.role === 'staff' ? '/notices' : url,
+            url: t.role === 'staff' ? '/notices' : t.url ?? '/resident/home',
             ownerId: notice.ownerId,
             metadata: { noticeId: notice.id },
           });
@@ -136,7 +139,7 @@ export class NoticesService {
             .sendToUser(t.uid, {
               title: notice.title,
               body: notice.body,
-              url: t.role === 'staff' ? '/notices' : url,
+              url: t.role === 'staff' ? '/notices' : t.url ?? '/resident/home',
               tag: `notice-${notice.id}`,
             })
             .catch(() => {});

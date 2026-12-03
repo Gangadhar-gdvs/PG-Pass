@@ -160,12 +160,12 @@ export class MaintenanceService {
         type: 'maintenance',
         title,
         body,
-        url: '/resident/notifications',
+        url: `/resident/tenancy/${ticket.tenantId}`,
         ownerId: ticket.ownerId,
         metadata: { ticketId: ticket.id },
       });
       await pushService
-        .sendToUser(uid, { title, body, url: '/resident/notifications', tag: `maint-${ticket.id}` })
+        .sendToUser(uid, { title, body, url: `/resident/tenancy/${ticket.tenantId}`, tag: `maint-${ticket.id}` })
         .catch(() => {});
     } catch {
       /* best-effort */

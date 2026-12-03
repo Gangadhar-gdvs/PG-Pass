@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { MessageCircle, Phone, Search, ArrowRight, MapPin } from 'lucide-react';
@@ -50,7 +51,16 @@ const HINT: Record<MyJoinRequest['status'], string> = {
 };
 
 /** The resident's join requests: status, owner contact + chat once accepted. */
+/** `?id=<requestId>` (from a notification) opens that conversation directly. */
 export default function MyRequestsPage() {
+  return (
+    <Suspense fallback={<CardListSkeleton rows={2} height="h-[140px]" />}>
+      <MyRequestsContent />
+    </Suspense>
+  );
+}
+
+function MyRequestsContent() {
   const [askConfirm, confirmDialog] = useConfirm();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
@@ -61,6 +71,13 @@ export default function MyRequestsPage() {
   );
   const requests = data?.requests ?? [];
   const chat = requests.find((r) => r.id === chatId) || null;
+
+  const deepId = useSearchParams().get('id');
+  const [deepHandled, setDeepHandled] = useState<string | null>(null);
+  if (deepId && deepHandled !== deepId && !loading && data) {
+    setDeepHandled(deepId);
+    if (requests.some((r) => r.id === deepId)) setChatId(deepId);
+  }
 
   const cancel = async (r: MyJoinRequest) => {
     if (busyId) return;

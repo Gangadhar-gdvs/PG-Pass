@@ -139,7 +139,18 @@ export function OccupancySummary({
                         aria-pressed={active}
                         aria-controls={`${uid}-peek`}
                         title={chipLabel(bed, kind)}
-                        onClick={() => setPeekId(active ? null : bed.id)}
+                        onClick={() => {
+                          setPeekId(active ? null : bed.id);
+                          // The preview renders below every floor — bring it into
+                          // view, or on a multi-floor PG the tap looked dead.
+                          if (!active) {
+                            requestAnimationFrame(() =>
+                              document
+                                .getElementById(`${uid}-peek`)
+                                ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                            );
+                          }
+                        }}
                         className={`relative grid h-11 min-w-11 place-items-center rounded-xl px-1.5 font-mono-numbers text-[10.5px] font-extrabold leading-none press ${CHIP_CLASS[kind]} ${
                           active ? 'outline-2 outline-offset-2 outline-brand' : ''
                         }`}
@@ -170,7 +181,16 @@ export function OccupancySummary({
       {hiddenFloors > 0 && (
         <p className="mt-2.5 px-1 text-xs font-semibold text-muted">
           +{hiddenFloors} more {hiddenFloors === 1 ? 'floor' : 'floors'}
-          {canOpen ? ' — see them all on Rooms & Beds.' : '.'}
+          {canOpen ? (
+            <>
+              {' — '}
+              <Link href="/beds" className="font-bold text-brand-700 underline-offset-2 hover:underline">
+                see them all on Rooms &amp; Beds
+              </Link>
+            </>
+          ) : (
+            '.'
+          )}
         </p>
       )}
 

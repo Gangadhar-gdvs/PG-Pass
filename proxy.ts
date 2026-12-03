@@ -14,21 +14,28 @@ import crypto from 'crypto';
 // signed out — redirecting it to the owner `/login` is wrong (that was the
 // "Master Admin link opens the normal login" bug).
 const PROTECTED_PREFIXES = [
+  // Every owner-console page (a signed-out deep link → /login?from=<page>, so
+  // after sign-in the user lands where they were going, e.g. from a push).
   '/dashboard',
   '/beds',
   '/tenants',
+  '/requests',
   '/guests',
   '/analytics',
+  '/reports',
   '/maintenance',
   '/expenses',
-  '/deposits',
-  '/rent',
-  '/staff',
-  '/billing',
-  '/profile',
   '/utilities',
   '/inventory',
-  '/requests',
+  '/tasks',
+  '/visitors',
+  '/notices',
+  '/notifications',
+  '/staff',
+  '/billing',
+  '/support',
+  '/settings',
+  '/profile',
 ];
 
 // Normalize a hostname: strip protocol, path, port, a leading `www.`, trailing
