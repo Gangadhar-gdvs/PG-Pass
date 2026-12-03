@@ -182,7 +182,7 @@ function SystemLogs() {
             {selectedLogForDetails.details != null && (
               <div className="space-y-1.5">
                 <span className="block text-[13px] font-semibold text-ink-2">Context / details payload</span>
-                <pre className="well max-h-48 overflow-x-auto whitespace-pre-wrap p-3.5 font-mono text-[11.5px] leading-relaxed text-ink-2">
+                <pre className="well overflow-x-auto whitespace-pre-wrap p-3.5 font-mono text-[11.5px] leading-relaxed text-ink-2">
                   {typeof selectedLogForDetails.details === 'object'
                     ? JSON.stringify(selectedLogForDetails.details, null, 2)
                     : String(selectedLogForDetails.details)}
@@ -193,7 +193,7 @@ function SystemLogs() {
             {selectedLogForDetails.stack && (
               <div className="space-y-1.5">
                 <span className="block text-[13px] font-semibold text-ink-2">Stack trace</span>
-                <pre className="well max-h-56 overflow-x-auto whitespace-pre-wrap p-3.5 font-mono text-[11px] leading-relaxed text-ink-2">
+                <pre className="well overflow-x-auto whitespace-pre-wrap p-3.5 font-mono text-[11px] leading-relaxed text-ink-2">
                   {selectedLogForDetails.stack}
                 </pre>
               </div>

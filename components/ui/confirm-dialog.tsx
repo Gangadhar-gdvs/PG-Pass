@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Button } from './button';
 import { Icon3D } from '@/components/brand/Icon3D';
 import { fieldLabelClass, fieldBaseClass, fieldStateClass } from './input';
+import { lockPageScroll } from '@/lib/client/scrollLock';
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -51,7 +52,7 @@ export function ConfirmDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockPageScroll();
 
     // Move focus into the dialog and restore it on close, so a keyboard user
     // isn't left focused on the page behind this (alert)dialog.
@@ -88,7 +89,7 @@ export function ConfirmDialog({
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      unlockScroll();
       previouslyFocused?.focus?.();
     };
   }, [open, busy, onCancel]);

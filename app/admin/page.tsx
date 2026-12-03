@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check } from 'lucide-react';
 import { useAsyncData } from '@/hooks/useAsyncData';
@@ -16,12 +15,11 @@ import {
   QuickActionGrid,
   SectionCard,
   ActivityRow,
-  ArrowDot,
   InfoBanner,
+  StatTile,
   type QuickAction,
 } from '@/components/ui/dashboard-kit';
 import { Illustration } from '@/components/brand/Illustration';
-import { Icon3D } from '@/components/brand/Icon3D';
 import { AdminAnalyticsCard } from '@/components/admin/AdminAnalyticsCard';
 import { useAdmin, AdminNoAccess } from '@/components/admin/AdminContext';
 import { adminNavFor } from '@/components/admin/adminNav';
@@ -76,6 +74,7 @@ function OverviewBody() {
   const errorLogCount = navCounts.logs || 0;
   const heroRoleTitle = me.adminRole === 'staff' ? 'Staff Admin!' : 'Super Admin!';
   const pgsHref = adminHref('/pgs');
+  const residentsHref = adminHref('/residents');
 
   const quickActions: QuickAction[] = [
     { label: 'Manage PGs', icon: 'building', tint: 'violet', href: pgsHref },
@@ -155,28 +154,18 @@ function OverviewBody() {
       {loading && !stats ? (
         <StatGridSkeleton count={4} />
       ) : (
-        <div className="relative z-10 grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 xl:grid-cols-4 stagger">
-          {[
-            { icon: 'house' as const, tint: 'violet', label: 'Total PGs', value: fmtCount(stats?.platformTotalPgs) },
-            { icon: 'users' as const, tint: 'sky', label: 'Active Residents', value: fmtCount(stats?.platformTotalResidents) },
-            { icon: 'bed' as const, tint: 'mint', label: 'Total Beds', value: fmtCount(stats?.platformTotalBeds) },
-            { icon: 'wallet-orange' as const, tint: 'peach', label: 'Loaded Volume', value: formatCurrency(stats?.platformTotalVolume || 0) },
-          ].map((tile) => (
-            <Link
-              key={tile.label}
-              href={pgsHref}
-              className={`tint-card tint-${tile.tint} flex h-full w-full items-center gap-3 px-3.5 py-3 text-left press lift`}
-            >
-              <Icon3D name={tile.icon} size={38} />
-              <span className="flex min-w-0 flex-1 flex-col-reverse">
-                <span className="truncate text-[20px] font-extrabold leading-tight tracking-[-0.02em] text-ink font-mono-numbers">
-                  {tile.value}
-                </span>
-                <span className="truncate text-[11.5px] font-semibold text-ink-2">{tile.label}</span>
-              </span>
-              <ArrowDot />
-            </Link>
-          ))}
+        // Same tiles + grid as the owner Home (2 per row on phones, 4 on desktop).
+        <div className="relative z-10 stagger grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <StatTile icon="house" tint="violet" label="Total PGs" value={fmtCount(stats?.platformTotalPgs)} href={pgsHref} />
+          <StatTile icon="users" tint="sky" label="Active Residents" value={fmtCount(stats?.platformTotalResidents)} href={residentsHref} />
+          <StatTile icon="bed-teal" tint="mint" label="Total Beds" value={fmtCount(stats?.platformTotalBeds)} href={pgsHref} />
+          <StatTile
+            icon="wallet-orange"
+            tint="peach"
+            label="Loaded Volume"
+            value={formatCurrency(stats?.platformTotalVolume || 0)}
+            href={pgsHref}
+          />
         </div>
       )}
 

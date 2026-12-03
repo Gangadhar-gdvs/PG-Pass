@@ -1,5 +1,6 @@
 import * as React from "react";
 import { X } from "lucide-react";
+import { lockPageScroll } from '@/lib/client/scrollLock';
 
 export interface DrawerProps {
   isOpen: boolean;
@@ -43,7 +44,7 @@ export function Drawer({
   React.useEffect(() => {
     if (!isOpen) return;
     openDrawerStack.push(stackId);
-    document.body.style.overflow = "hidden";
+    const unlockScroll = lockPageScroll();
 
     // Move focus into the dialog so keyboard/screen-reader users land here and
     // Escape / tabbing operate within the drawer rather than the page behind it.
@@ -89,8 +90,8 @@ export function Drawer({
     return () => {
       const i = openDrawerStack.lastIndexOf(stackId);
       if (i >= 0) openDrawerStack.splice(i, 1);
-      // Unlock page scroll only when no other drawer is still open underneath.
-      if (openDrawerStack.length === 0) document.body.style.overflow = "";
+      // Counted lock: the page stays locked while any other overlay is open.
+      unlockScroll();
       window.removeEventListener("keydown", onKey);
       previouslyFocused?.focus?.();
     };
@@ -106,10 +107,12 @@ export function Drawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end md:items-stretch justify-end">
+    // Phones: stop above the bottom tab bar (--bottom-nav-h, published by
+    // BottomTabBar; 0 on pages without one) so the tabs stay visible.
+    <div className="fixed inset-x-0 top-0 bottom-[var(--bottom-nav-h,0px)] md:bottom-0 z-50 flex items-end md:items-stretch justify-end">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-[#1A1458]/35 backdrop-blur-[3px] animate-fade cursor-pointer"
+        className="absolute inset-0 bg-[#1A1458]/35 backdrop-blur-[3px] animate-fade cursor-pointer"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -118,7 +121,7 @@ export function Drawer({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative z-50 flex w-full flex-col overflow-hidden max-h-[calc(100dvh-1.25rem)] h-[calc(100dvh-1.25rem)] md:h-full md:max-h-none rounded-t-[28px] md:rounded-t-none md:rounded-l-[28px] bg-[linear-gradient(180deg,#F8F5FF_0%,#F1ECFF_100%)] border border-white shadow-[0_-18px_60px_-20px_rgba(40,20,120,0.45)] md:shadow-[-24px_0_60px_-24px_rgba(40,20,120,0.45)] ${widths[width]} animate-sheet focus:outline-none`}
+        className={`relative z-50 flex w-full flex-col overflow-hidden max-h-[calc(100%-1.25rem)] h-[calc(100%-1.25rem)] md:h-full md:max-h-none rounded-t-[28px] md:rounded-t-none md:rounded-l-[28px] bg-[linear-gradient(180deg,#F8F5FF_0%,#F1ECFF_100%)] border border-white shadow-[0_-18px_60px_-20px_rgba(40,20,120,0.45)] md:shadow-[-24px_0_60px_-24px_rgba(40,20,120,0.45)] ${widths[width]} animate-sheet focus:outline-none`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

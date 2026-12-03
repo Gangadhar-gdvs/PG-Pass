@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, Plus, X } from 'lucide-react';
 import { IconTile, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
+import { lockPageScroll } from '@/lib/client/scrollLock';
 
 export interface TabItem {
   href: string;
@@ -15,6 +16,11 @@ export interface TabItem {
   tint?: Tint;
   /** Short helper line in sheets. */
   description?: string;
+  /** Active only on this exact path (e.g. a panel root like `/admin`, which
+   *  every other page of that panel lives under). */
+  exact?: boolean;
+  /** Small count shown on the item in the Menu / quick sheets (and as a dot on More). */
+  badge?: number;
 }
 
 export interface CenterAction {
@@ -46,6 +52,47 @@ export function BottomTabBar({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  // While the Menu / quick-action sheet is open the page behind must not scroll
+  // (it did: only the sheet was on top, nothing locked the page).
+  const sheetOpen = menuOpen || quickOpen;
+  // Publish the bar's live height as --bottom-nav-h so phone drawers can end
+  // ABOVE it (the tabs stay visible and usable while a drawer is open).
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const publish = () => {
+      // Hidden on md+ (`md:hidden` → display:none). NOT offsetParent: that is
+      // always null for a position:fixed element.
+      const h = getComputedStyle(el).display === 'none' ? 0 : el.getBoundingClientRect().height;
+      root.style.setProperty('--bottom-nav-h', `${Math.round(h)}px`);
+    };
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    window.addEventListener('resize', publish);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', publish);
+      root.style.removeProperty('--bottom-nav-h');
+    };
+  }, []);
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const unlock = lockPageScroll();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setQuickOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unlock();
+    };
+  }, [sheetOpen]);
   // Optimistic navigation feedback: the tapped tab lights up IMMEDIATELY (before
   // the route commits) so on a slow network the user sees the tap registered.
   // We remember the pathname AT TAP TIME; the optimistic highlight is cleared as
@@ -53,7 +100,15 @@ export function BottomTabBar({
   // tab, a different tab (rapid re-tap), or a redirect. Clearing only on an exact
   // match used to leave the highlight STUCK on the wrong tab after a rapid
   // double-tap or a redirect, so the bar showed a tab you weren't actually on.
-  const matchesPath = (href: string) => pathname === href || pathname.startsWith(href + '/');
+  // Match on the path only (links may carry `?pgp_u=` for the account slot);
+  // `exact` items never match their sub-pages.
+  const exactHrefs = new Set(
+    [...primary, ...more, ...(center?.items ?? [])].filter((i) => i.exact).map((i) => i.href)
+  );
+  const matchesPath = (href: string) => {
+    const path = href.split('?')[0];
+    return pathname === path || (!exactHrefs.has(href) && pathname.startsWith(path + '/'));
+  };
   const [pending, setPending] = useState<{ href: string; from: string } | null>(null);
   if (pending && (pathname !== pending.from || matchesPath(pending.href))) {
     // Navigation resolved (pathname moved) OR we're already on the target.
@@ -140,7 +195,7 @@ export function BottomTabBar({
               startPending(item.href);
               onPick();
             }}
-            className={`tint-card tint-${item.tint || 'violet'} flex flex-col items-center justify-center gap-2 px-1.5 py-3.5 text-center press ${
+            className={`tint-card tint-${item.tint || 'violet'} relative flex flex-col items-center justify-center gap-2 px-1.5 py-3.5 text-center press ${
               active ? 'ring-2 ring-brand/60' : ''
             }`}
           >
@@ -152,6 +207,11 @@ export function BottomTabBar({
               </span>
             )}
             <span className="text-[12px] font-bold leading-tight text-ink">{item.label}</span>
+            {!!item.badge && item.badge > 0 && (
+              <span className="absolute right-2 top-2 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[image:var(--grad-brand)] px-1 text-[10px] font-bold text-white ring-2 ring-white font-mono-numbers">
+                {item.badge}
+              </span>
+            )}
           </Link>
         );
       })}
@@ -159,10 +219,10 @@ export function BottomTabBar({
   );
 
   const sheet = (title: string, onClose: () => void, children: React.ReactNode) => (
-    <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="absolute inset-0 bg-[#1A1458]/35 backdrop-blur-[3px] animate-fade" onClick={onClose} />
+    <div className="md:hidden fixed inset-0 z-50 overscroll-none" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="absolute inset-0 touch-none bg-[#1A1458]/35 backdrop-blur-[3px] animate-fade" onClick={onClose} />
       <div
-        className="absolute inset-x-0 bottom-0 overflow-hidden rounded-t-[30px] border border-white bg-[linear-gradient(180deg,#F9F6FF_0%,#F0EAFF_100%)] px-4 pt-2.5 shadow-[0_-20px_60px_-20px_rgba(40,20,120,0.5)] animate-sheet"
+        className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-[30px] border border-white bg-[linear-gradient(180deg,#F9F6FF_0%,#F0EAFF_100%)] px-4 pt-2.5 shadow-[0_-20px_60px_-20px_rgba(40,20,120,0.5)] animate-sheet"
         style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
       >
         <div aria-hidden className="pointer-events-none absolute -top-16 -right-10 h-44 w-44 rounded-full bg-[#C9B0FF]/40 blur-3xl" />
@@ -180,14 +240,16 @@ export function BottomTabBar({
             <X className="h-4.5 w-4.5" />
           </button>
         </div>
-        <div className="relative">{children}</div>
+        {/* The menu itself scrolls (long owner menu on small phones) and its
+            scroll never chains to the page behind. */}
+        <div className="relative -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-1">{children}</div>
       </div>
     </div>
   );
 
   return (
     <>
-      <nav className="md:hidden fixed inset-x-0 bottom-0 z-40" aria-label="Primary">
+      <nav ref={navRef} className="md:hidden fixed inset-x-0 bottom-0 z-40" aria-label="Primary">
         {/* Solid bar that fills to the very bottom edge (incl. the home-indicator
             safe area) — no translucent gap below it. The centre action sits
             INSIDE the bar (no overflowing halo). */}

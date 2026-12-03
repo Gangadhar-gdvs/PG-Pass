@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Bell, ChevronDown, Search, UserPlus } from 'lucide-react';
+import { LogOut, Bell, ChevronDown, Search, UserPlus, Plus } from 'lucide-react';
 import {
   signInWithEmailAndPassword,
   signOut,
@@ -39,7 +39,8 @@ import { AuthLoader } from '@/components/brand/AuthShell';
 import { useScrolled } from '@/hooks/useScrolled';
 import { AdminLogin } from './AdminLogin';
 import { AdminSidebar } from './AdminSidebar';
-import { AdminBottomNav } from './AdminBottomNav';
+import { BottomTabBar, type TabItem } from '@/components/ui/bottom-tab-bar';
+import type { Icon3DName } from '@/components/brand/Icon3D';
 import { AdminContext, type AdminContextValue } from './AdminContext';
 import { adminHref, adminSectionOf, isPathBasedAdmin } from './adminHref';
 import { adminNavFor } from './adminNav';
@@ -56,6 +57,17 @@ import type { AdminMe, AdminSection } from './adminTypes';
  * Pages render only once the session AND permissions are known, so they never
  * fire admin APIs before the session cookie exists (R-A1).
  */
+/** 3D icon + tint per console page for the phone Menu / quick-action sheets. */
+const ADMIN_TILE: Record<AdminSection, { icon3d: Icon3DName; tint: NonNullable<TabItem['tint']> }> = {
+  overview: { icon3d: 'chart', tint: 'violet' },
+  pgs: { icon3d: 'building', tint: 'indigo' },
+  residents: { icon3d: 'users', tint: 'sky' },
+  upgrades: { icon3d: 'rupee', tint: 'mint' },
+  logs: { icon3d: 'alert', tint: 'peach' },
+  support: { icon3d: 'bell-purple', tint: 'violet' },
+  admins: { icon3d: 'staff', tint: 'indigo' },
+};
+
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/admin';
   const router = useRouter();
@@ -73,6 +85,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // account — lets an owner who navigates to `/admin` see "Not an admin account"
   // without ever letting owner logins disturb an active admin session.
   const [nonAdminSignedIn, setNonAdminSignedIn] = useState(false);
+  // True while a signed-in user's admin claim is being fetched (a network
+  // round-trip). Until it resolves we must NOT call them "not an admin" — that
+  // is what made a correct admin login flash the "Not an admin account" error.
+  const [claimChecking, setClaimChecking] = useState(false);
 
   // Sign-in form (no public registration).
   const [email, setEmail] = useState('');
@@ -226,6 +242,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       const formInFlight = formSignInRef.current;
       setCurrentUser(user);
       if (user) {
+        setClaimChecking(true);
         // Force-refresh so a claim granted after the user last signed in (via
         // the bootstrap script / claims route) is picked up without re-login.
         let admin = false;
@@ -239,6 +256,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         hasAdminSession = admin;
         adminResolved = true;
         setIsAdmin(admin);
+        setClaimChecking(false);
         if (admin) {
           setNonAdminSignedIn(false);
           setTabSlot('admin', adminSlot);
@@ -261,6 +279,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       } else {
         hasAdminSession = false;
         adminResolved = true;
+        setClaimChecking(false);
         setTabExpectedUid('admin', null);
         setIsAdmin(false);
         setMe(null);
@@ -525,7 +544,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     [currentUser, me, isSuper, can, roleLabel, search, navCounts, setNavCount]
   );
 
-  if (isInitializing) {
+  // Also while a signed-in user's admin claim is still being verified (outside
+  // the form, e.g. after a reload) — show the checking state, never the form
+  // with a premature "not an admin" banner.
+  if (isInitializing || (claimChecking && !submitting && !isAdmin)) {
     return (
       <div className="theme-admin">
         <AuthLoader title="Checking admin credentials…" subtitle="PG-Pass Admin" />
@@ -537,7 +559,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // Signed-out visitors AND signed-in non-admins (e.g. an owner who typed /admin)
   // get the admin sign-in form; the latter with an explicit "not authorized" banner.
   if (!currentUser || !isAdmin) {
-    const signedInButNotAdmin = (!!currentUser && !isAdmin) || nonAdminSignedIn;
+    // Only once verification is DONE: during a form sign-in (or a claim check)
+    // the user exists before their admin claim is known.
+    const verifying = submitting || claimChecking;
+    const signedInButNotAdmin = !verifying && ((!!currentUser && !isAdmin) || nonAdminSignedIn);
     return (
       <AdminLogin
         email={email}
@@ -555,6 +580,21 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   // ---------------- AUTHENTICATED ADMIN CONSOLE ----------------
   const navItems = adminNavFor(me, navCounts);
+  // Phone bottom bar data — the owner panel's structure.
+  const toTab = (n: (typeof navItems)[number]): TabItem => ({
+    href: adminHref(n.path),
+    label: n.short,
+    icon: n.icon,
+    icon3d: ADMIN_TILE[n.id].icon3d,
+    tint: ADMIN_TILE[n.id].tint,
+    exact: n.id === 'overview',
+    badge: n.count,
+  });
+  const PRIMARY_IDS: AdminSection[] = ['overview', 'pgs', 'residents'];
+  const phoneTabs = navItems.filter((n) => PRIMARY_IDS.includes(n.id)).map(toTab);
+  const moreItems = navItems.filter((n) => !PRIMARY_IDS.includes(n.id)).map(toTab);
+  const QUICK_IDS: AdminSection[] = ['pgs', 'residents', 'upgrades', 'support', 'logs', 'admins'];
+  const quickItems = navItems.filter((n) => QUICK_IDS.includes(n.id)).map(toTab);
   const activeNav = navItems.find((t) => t.id === section);
   const showHeaderTitle = !!activeNav && section !== 'overview';
 
@@ -751,7 +791,35 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Phone bottom navigation */}
-      {navItems.length > 0 && <AdminBottomNav items={navItems} active={section} />}
+      {navItems.length > 0 && (
+        // SAME phone bottom bar as the owner panel: first tab = Dashboard,
+        // centre (+) = quick actions, "More" = the identical Menu sheet.
+        <BottomTabBar
+          primary={phoneTabs}
+          center={quickItems.length ? { label: 'Quick Actions', icon: Plus, items: quickItems } : undefined}
+          more={moreItems}
+          footer={
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={handleOpenAnotherAdmin}
+                className="flex items-center justify-center gap-1.5 rounded-full border border-[#EEE8FD] bg-white py-3 text-sm font-bold text-brand-700 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.4)] press"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Another admin</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="flex items-center justify-center gap-1.5 rounded-full border border-[#EEE8FD] bg-white py-3 text-sm font-bold text-ink-2 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.4)] transition-colors hover:bg-danger-bg hover:text-danger-ink press"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          }
+        />
+      )}
     </div>
   );
 }

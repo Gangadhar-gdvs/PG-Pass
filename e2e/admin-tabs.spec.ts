@@ -59,16 +59,24 @@ test('admin Admins page shows the admin-management surface (super only)', async 
   await expect(page.getByRole('main')).toContainText(/Admin|Super|Add/i);
 });
 
-test('phone bottom nav links to pages and tucks extras under More', async ({ page }) => {
+test('phone bottom nav matches the owner panel: Dashboard first, (+) quick actions, More menu', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await adminSignIn(page);
   // The Next.js DEV indicator (bottom-left "N" badge, dev server only) sits on
   // top of the first bottom tab on a phone viewport and swallows the tap.
   await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
-  const bottom = page.getByRole('navigation', { name: 'Admin sections' });
+  const bottom = page.getByRole('navigation', { name: 'Primary' });
+  // First tab is the Dashboard (not the centre button), active on the overview only.
+  await expect(bottom.getByRole('link').first()).toHaveAccessibleName(/Dashboard/);
   await bottom.getByRole('link', { name: 'PGs' }).click();
   await expect(page).toHaveURL(/\/admin\/pgs$/);
-  await bottom.getByRole('button', { name: /More sections/ }).click();
-  await page.getByRole('dialog').getByRole('link', { name: 'Admins' }).click();
+  await expect(bottom.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current', 'page');
+  // Centre (+) opens quick actions.
+  await bottom.getByRole('button', { name: 'Quick Actions' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick Actions' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // More opens the same Menu sheet as the owner panel.
+  await bottom.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Admins' }).click();
   await expect(page).toHaveURL(/\/admin\/admins$/);
 });

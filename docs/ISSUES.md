@@ -860,6 +860,17 @@ audit doc; summary here so nothing is left silently open.
 - ⚪ **P3 deferred:** "Add rooms" on a PG with >100 beds computes free room numbers from the first 100 only (the
   server then keeps existing beds and reports nothing added — no data harm).
 
+## Owner mobile Menu sheet scrolled the page behind it (4 Dec 2026)
+- 🟢 **Opening Menu (More) / the (+) sheet and swiping scrolled the background page.** Root cause: the sheets
+  in `components/ui/bottom-tab-bar.tsx` never locked page scroll, and had no height cap or scroll area of their
+  own, so a swipe on the long owner menu fell through to the page. Drawers / confirm dialogs only set
+  `body { overflow: hidden }`, which iOS Safari ignores for touch scrolling.
+  *Fix:* shared counted `lockPageScroll()` (`lib/client/scrollLock.ts`) pins the page (`position: fixed` at the
+  current offset) and restores the exact scroll position on close — used by the menu sheets, every Drawer and
+  the confirm dialog (nested overlays keep the lock until the last one closes). The sheet is now capped at
+  85dvh with its own `overscroll-contain` scroll area; Escape closes it. Verified in Chrome at 375px: page stays
+  put while the menu scrolls; position restored on close. Gates: tsc 0 · lint 0 · 317 unit · 51 E2E.
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a
