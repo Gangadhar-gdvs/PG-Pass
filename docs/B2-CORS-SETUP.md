@@ -24,7 +24,8 @@ is what matters:
   - **Staging:** `https://staging.pgpass.in` (+ your staging `*.vercel.app` URL if you upload there)
   - **Production:** `https://pgpass.in`, `https://www.pgpass.in`
   - Admins don't upload today, so `admin-pgpass.vercel.app` is NOT needed.
-  - `http://localhost:3000` only if you test uploads locally against real B2.
+  - `http://localhost:5000` (the project's dev port; `npm run dev` alone uses `:3000`) only if you
+    test uploads locally against real B2 — `infra/b2-cors.dev.json` lists both.
 
 ---
 

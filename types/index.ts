@@ -250,7 +250,8 @@ export interface Tenant {
   id: string;
   ownerId: string;
   /** Resident app account this stay belongs to — set when the stay was created
-   *  from that account's join request (account-based link, no phone guessing). */
+   *  from that account's join request, or when the resident proved the stay's
+   *  pass (token + PIN) via /api/resident/link. Never derived from a phone. */
   residentUid?: string;
   propertyId?: string; // defaults to ownerId (primary property) for legacy data
   ownerName?: string;

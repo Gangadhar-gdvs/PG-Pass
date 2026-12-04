@@ -1,3 +1,7 @@
+> **Status: implemented (historical design note).** Multi-property shipped with the
+> "primary property id == owner uid" approach described below. For the current
+> data model see `docs/architecture-spec.md` §7.
+
 # Multi-Property Migration Plan
 
 **Goal:** let one owner manage multiple PGs (properties) instead of exactly one.

@@ -177,3 +177,37 @@ describe('state machine', () => {
     expect((await J.listForOwner(OWNER, 'open'))[0].unread).toBe(0);
   });
 });
+
+describe('DPDP data export covers join requests, chat, reviews, ratings and notifications', () => {
+  it('includes only the caller’s own records', async () => {
+    const { id } = await J.request({ propertyId: OWNER, residentUid: RES, message: 'Need a room' });
+    await J.accept(OWNER, id, OWNER);
+    await J.postMessage(id, resident, 'Is 101-A free?');
+    await J.postMessage(id, owner, 'Yes.');
+    // Someone else's request must never appear.
+    await J.request({ propertyId: OWNER, residentUid: 'res2', message: 'Other person' });
+    db.seed('pg_reviews', `${OWNER}_${RES}`, { propertyId: OWNER, reviewerUid: RES, rating: 5, text: 'Great', hidden: false });
+    db.seed('pg_reviews', `${OWNER}_res2`, { propertyId: OWNER, reviewerUid: 'res2', rating: 1, text: 'Not mine' });
+    db.seed('staff_ratings', `s1_${RES}`, { staffUid: 's1', reviewerUid: RES, rating: 4, note: 'Helpful' });
+    db.seed('notifications', 'n1', { recipientUid: RES, title: 'Request accepted', body: 'Chat now', read: false });
+    db.seed('notifications', 'n2', { recipientUid: 'res2', title: 'Not mine', body: 'x', read: false });
+
+    const out = (await R.exportMyData(RES)) as {
+      joinRequests: Array<{ message: string; status: string; messages: Array<{ from: string; text: string }> }>;
+      reviews: Array<{ text: string }>;
+      staffRatings: Array<{ note: string }>;
+      notifications: Array<{ title: string }>;
+    };
+    expect(out.joinRequests).toHaveLength(1);
+    expect(out.joinRequests[0]).toMatchObject({ message: 'Need a room', status: 'accepted' });
+    expect(out.joinRequests[0].messages.map((m) => [m.from, m.text])).toEqual([
+      ['resident', 'Is 101-A free?'],
+      ['owner', 'Yes.'],
+    ]);
+    expect(out.reviews.map((r) => r.text)).toEqual(['Great']);
+    expect(out.staffRatings.map((r) => r.note)).toEqual(['Helpful']);
+    expect(out.notifications.map((n) => n.title)).toEqual(['Request accepted']);
+    expect(JSON.stringify(out)).not.toContain('Not mine');
+    expect(JSON.stringify(out)).not.toContain('Other person');
+  });
+});

@@ -40,9 +40,9 @@ UPI** (0% fees), so no one pays transaction charges.
 <td><img src="docs/screenshots/admin-panel.png" alt="Admin panel"/></td>
 </tr>
 <tr>
-<td>Live occupancy & collection stats, bed grid, rent, deposits, expenses, staff.</td>
-<td>Rent status, pay via UPI, deposit, raise issues, notices — all from a secure link.</td>
-<td>Cross-PG oversight, per-PG features, support chat, reviews, system logs.</td>
+<td>Home stats, Rooms & Beds, join requests, rent, deposits, expenses, staff.</td>
+<td>Discover PGs, request to join + chat with the owner, my stays, bills, notices, issues.</td>
+<td>Separate pages for PGs, residents, upgrades, logs, support and admins.</td>
 </tr>
 </table>
 
@@ -52,16 +52,18 @@ UPI** (0% fees), so no one pays transaction charges.
 
 | For Owners | For Residents | For Admins |
 |---|---|---|
-| 🛏️ Bed & room inventory | 🔑 Secure portal (link + PIN) | 🏢 Platform-wide overview |
-| 👥 Resident lifecycle | 💳 Pay rent via direct UPI | ⚙️ Per-PG feature flags |
-| 💰 Rent, partial payments, receipts | 📄 Deposit & rent history | 💬 Owner support chat |
-| 🏦 Deposit ledger & refunds | 🛠️ Raise maintenance issues | ⭐ Review moderation |
-| 📊 Analytics & defaulter aging | 🔔 Notices & reminders | 📋 System log viewer |
-| 🧾 Expenses & net revenue | 🏘️ Discover & review PGs | 🔐 Suspend / reactivate accounts |
-| 👷 Staff with granular permissions | | |
+| 🛏️ Rooms & Beds page | 🏘️ Discover & review PGs | 🏢 Platform dashboard |
+| 📨 Join requests: accept → chat → confirm room | 📨 Request to join + chat with the owner | 🏠 PG directory + per-PG detail |
+| 👥 Resident lifecycle & move-out | 🔗 Link a stay with its pass + PIN | 👥 Platform resident search |
+| 💰 Rent, partial payments, receipts | 💳 Pay rent via direct UPI | ⚙️ Per-PG feature flags |
+| 🏦 Deposit ledger & refunds | 📄 Rent, bills & deposit history | 💬 Owner support chat |
+| 📊 Analytics, reports & defaulters | 🛠️ Raise maintenance issues | ⭐ Review moderation |
+| 🧾 Expenses, utilities split, inventory | 🔔 Notices & in-app alerts | 📋 System log viewer |
+| 👷 Staff with granular permissions | 🔑 No-account pass portal (link + PIN) | 🔐 Admins with granular permissions |
 
-**Also:** short-stay guests · multi-property · PG discovery directory · WhatsApp rent
-reminders · HRA PDF receipts · single active session · idle auto-logout.
+**Also:** short-stay guests · visitors · tasks · notices · multi-property · WhatsApp / SMS /
+Gmail rent reminders · HRA PDF receipts · optional push notifications · several accounts per
+browser (panel slots) · single active device per account · idle auto-logout.
 
 ---
 
@@ -72,7 +74,7 @@ reminders · HRA PDF receipts · single active session · idle auto-logout.
 | **Framework** | Next.js 16 (App Router) · React 19 |
 | **Language** | TypeScript (strict) |
 | **Styling** | Tailwind CSS v4 — per-role theming |
-| **Auth** | Firebase Auth (Google · Email · Phone) |
+| **Auth** | Firebase Auth (Google · Email/Password) |
 | **Database** | Cloud Firestore |
 | **Storage** | Backblaze B2 (private photos, S3 API) |
 | **Validation** | Zod |
@@ -93,7 +95,7 @@ cp .env.development.example .env.development
 
 # 3. Run (local emulators optional)
 npm run emulators   # Firebase Auth + Firestore emulators
-npm run dev         # → http://localhost:3000
+npx next dev -p 5000 -H localhost   # → http://localhost:5000 (the port the e2e suite expects)
 ```
 
 ### Quality gates
@@ -101,7 +103,8 @@ npm run dev         # → http://localhost:3000
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
-npm test            # vitest unit tests
+npm test            # vitest unit tests (+ mock flows)
+npm run test:rules  # Firestore rules (boots an emulator)
 npm run build       # production build
 ```
 
@@ -148,21 +151,26 @@ lib/
   server/       Server-only: services, auth, security, storage, monitoring
   client/       Browser helpers (upi, qrcode, receiptPdf, uploader…)
   constants/    Limits, permissions, routes, status
-hooks/          useAuth · useOwner · useBeds · useTenants
-docs/           Architecture, blueprint, runbook, data inventory, issues
+hooks/          useAuth · useOwner · useBeds · useTenants · useAsyncData · …
+proxy.ts        CSP, admin-host routing, signed-out redirects (Next 16 proxy)
+tests/          unit/ (Vitest) · rules/ (Firestore rules)
+mock/           Mock-data flow tests
+e2e/            Playwright golden paths
+docs/           See docs/README.md
 ```
 
 ---
 
 ## 📖 Documentation
 
-All docs live in [`docs/`](docs/):
+All docs live in [`docs/`](docs/) — start with the index, **[docs/README.md](docs/README.md)**:
 
 - **[architecture-spec.md](docs/architecture-spec.md)** — what exists today (the source of truth)
 - **[product-blueprint.md](docs/product-blueprint.md)** — product principles, scope & test matrix
-- **[runbook.md](docs/runbook.md)** — incident response
+- **[design-system.md](docs/design-system.md)** — UI tokens, components, navigation rules
+- **[runbook.md](docs/runbook.md)** — incidents, backup/restore, deploy checklist
 - **[data-inventory.md](docs/data-inventory.md)** — DPDP data map
-- **[ISSUES.md](docs/ISSUES.md)** — issue & bug log
+- **[ISSUES.md](docs/ISSUES.md)** — issue & bug log · **[AUDIT-2026-12-01.md](docs/AUDIT-2026-12-01.md)** — latest full audit
 
 > **[`AGENTS.md`](AGENTS.md)** stays in the root (the agents.md convention AI tools auto-discover)
 > — mandatory engineering rules for every contributor and AI agent.

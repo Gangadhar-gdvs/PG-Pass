@@ -1,13 +1,16 @@
 # PG-Pass — Architecture & Project Reference
 
-**What it is:** a mobile-first web app for Indian PG / hostel owners to manage beds,
-residents, rent, deposits, expenses, guests, staff, and property documents — plus
-a public PG discovery directory with photos & reviews, resident self-service
-accounts, and a token + PIN portal for tenants. Built to run at **₹0 / no credit
-card** using free tiers.
+**What it is:** a mobile-first web app (installable PWA) for Indian PG / hostel
+owners to manage rooms & beds, residents, rent, deposits, expenses, utilities,
+guests, visitors, staff, tasks and notices — plus a public PG discovery directory
+with photos & reviews, resident self-service accounts with a join-a-PG flow, a
+token + PIN portal for residents without an account, and a super-admin console.
+Built to run at **₹0 / no credit card** using free tiers.
 
 **Who this doc is for:** any developer, operator, or AI agent who needs to
-understand the whole system quickly. It describes **what exists today**.
+understand the whole system quickly. It describes **what exists today**
+(last full pass: 4 Dec 2026). Fix history lives in `docs/ISSUES.md`; the 1 Dec
+audit and its fixes are in `docs/AUDIT-2026-12-01.md`.
 
 ---
 
@@ -15,27 +18,25 @@ understand the whole system quickly. It describes **what exists today**.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Framework | **Next.js 16** (App Router) + **React 19** | One repo for UI + API; server components |
-| Language | **TypeScript** | Type safety end to end |
+| Framework | **Next.js 16** (App Router; `proxy.ts` replaces `middleware.ts`) + **React 19** | One repo for UI + API; server components |
+| Language | **TypeScript** (strict) | Type safety end to end |
 | Styling | **Tailwind CSS v4** | Utility-first, mobile-first |
 | Auth | **Firebase Auth** (Google + Email/Password) | 50k MAU free, no card |
 | Database | **Cloud Firestore** | Free Spark tier, real-time listeners |
 | Server admin | **firebase-admin** | All writes go through the Admin SDK |
 | File storage | **Backblaze B2** (S3 API via `@aws-sdk/client-s3`) | 10 GB free, no card, private photos |
 | Validation | **Zod** | Request body validation |
-| Client libs | `qrcode`, `jspdf`, `canvas-confetti`, `react-hot-toast`, `lucide-react` (all lazy-loaded where heavy) |
-| Email (optional) | **Resend HTTP API** | No-op unless `RESEND_API_KEY` is set |
-| Hosting | Host-agnostic (any Next.js host) | Decision deferred |
-| SMS (optional) | Generic HTTP provider | No-op unless keyed; auto-sends rent reminders |
+| Client libs | `qrcode`, `jspdf`, `canvas-confetti`, `react-hot-toast`, `lucide-react` (heavy ones lazy-loaded) | |
+| Push (optional) | **FCM Web Push** | Free; off unless the two `NEXT_PUBLIC_FIREBASE_*` push vars are set (`docs/PUSH-NOTIFICATIONS.md`) |
+| Email (optional) | Owner's own **Gmail** (OAuth) or **Resend** | No-op unless configured |
+| SMS (optional) | Generic HTTP provider | No-op unless keyed |
+| Tests | **Vitest** (unit + mock flows), `@firebase/rules-unit-testing` (rules), **Playwright** (e2e, system Chrome) | |
+| Hosting | Any Next.js host (Vercel used for the main + admin deployments) | |
 
-**UI design system ("bold & vibrant mobile-app"):** per-panel theming via CSS
-vars in `globals.css` (resident **teal** / owner **amber** / admin **indigo**) —
-each panel layout sets a `theme-*` class and all primitives read `var(--accent)`.
-Shared bold utilities: gradient headers (`app-gradient`), floating card stacks
-(`app-card`), pill buttons, and motion (`animate-pop`, `stagger`, `press`).
-Navigation on mobile/tablet is a **floating bottom tab bar** (`components/ui/bottom-tab-bar.tsx`):
-2–4 essential tabs + a prominent center action + a **"More"** button that opens a
-full-menu sheet with every destination; desktop keeps the sidebar.
+**UI design system ("Lavender Glass 3D"):** see `docs/design-system.md` — tokens,
+components, page anatomy and navigation rules. Every panel uses the same shared
+components (`components/ui/*`) and the same floating **bottom tab bar** on
+phones/tablets (`components/ui/bottom-tab-bar.tsx`); desktop uses a sidebar.
 
 ---
 
@@ -51,18 +52,20 @@ full-menu sheet with every destination; desktop keeps the sidebar.
    `lib/config.ts`, `lib/constants/*`. No magic values or secrets in code.
 4. **Money is stored in integer paise**, never floats.
 5. **Secrets stay server-side.** No `NEXT_PUBLIC_` secret. Admin access is a
-   Firebase custom claim (`{admin:true}`), verified server-side.
+   Firebase custom claim (`{admin:true}`) + an `admin_users` doc, verified server-side.
+6. **DTOs only.** Routes never return raw rows; resident/public routes never
+   leak `token`, `upiId`, phone, email or internal fields.
 
 ### Request flow
 
 ```
-Browser ──fetch──▶ app/api/**/route.ts
+Browser ──fetch (+ X-PGPass-Panel / -Slot / -Uid headers)──▶ app/api/**/route.ts
                       │  wrapper chain (compose in this order):
-                      │  withErrorHandler( withAuth( withRateLimit( handler )))
+                      │  withErrorHandler( withAuth( withRateLimit( withValidation( handler ))))
                       ▼
                    lib/server/services/*.service.ts   (business logic, transactions)
                       ▼
-                   Firestore (Admin SDK)  +  Backblaze B2  +  email (optional)
+                   Firestore (Admin SDK)  +  Backblaze B2  +  push / email / SMS (optional)
 
 Browser ──onSnapshot──▶ Firestore   (read-only, owner-scoped, real-time)
 ```
@@ -72,70 +75,78 @@ Browser ──onSnapshot──▶ Firestore   (read-only, owner-scoped, real-tim
 ## 3. Folder Hierarchy
 
 ```
+proxy.ts                   Request proxy (Next 16): CSP nonce, admin-host routing,
+                           root `/` forwarding, signed-out redirect for owner pages
 app/
-  (auth)/login/            Sign-in (Google + email)
+  page.tsx                 Public landing (owner + resident sections, pass lookup)
   (auth)/login/            Owner/staff sign-in (idle + kicked banners)
-  (owner)/                 Owner console (server-gated layout)
-    layout.tsx             Server Component: verifies __session cookie, redirects
-    OwnerShell.tsx         Client chrome: nav + property switcher + idle logout;
-                           owner-only tabs hidden for staff
-    dashboard/ tenants/ guests/ analytics/ expenses/ maintenance/ staff/
-    billing/ settings/ support/        (settings hosts the PG photo gallery)
-  (resident)/resident/     Resident self-service (home, tenancy, discover)
+  (owner)/                 Owner console (server-gated layout + OwnerShell)
+    dashboard/             Home: headline stats, overdue + refunds banners, quick actions
+    beds/                  Rooms & Beds: bed grid, filters (?status= ?bed=), add/vacate,
+                           mark paid / partial / verify, bulk "Mark All Paid"
+    tenants/ requests/     Residents directory · Join Requests (accept → chat → confirm room)
+    guests/ visitors/      Short-stay guests · visitor log
+    analytics/ reports/    Charts · CSV exports
+    expenses/ utilities/   Operating costs · utility bill split (owner-only)
+    maintenance/ inventory/ tasks/ notices/
+    staff/ billing/ support/ settings/ profile/ notifications/
+  (resident)/resident/     Resident app: home, discover, requests, notifications,
+                           tenancy/[tenantId]
   resident/login/          Resident sign-in (ungrouped, no auth gate)
-  admin/                   Super-admin platform console (overview, per-PG manage,
-                           features, support chat, reviews, logs)
-  portal/[token]/ t/[token]/   Tenant portal (hashed token + PIN)
-  privacy/ terms/          Legal pages
+  admin/                   Super-admin console (own login form; claim-gated):
+                           page (overview) · pgs · pgs/[ownerId] · residents ·
+                           upgrades · logs · support · admins · error.tsx
+  portal/[token]/ t/[token]/   Tenant pass portal (hashed token + PIN)
+  privacy/ terms/ not-found.tsx
   api/**/route.ts          All server endpoints (see §6)
 
 lib/
-  firestore.ts             CLIENT read-only real-time subscriptions (beds/tenants/rent)
+  firestore.ts             CLIENT read-only real-time subscriptions
   config.ts env.ts         Config + validated env
-  constants/               limits (incl. session/idle), status, routes, storage,
-                           amenities, permissions (staff perms + PG feature flags)
+  constants/               limits (sessions, panel slots, idle, retention, quotas),
+                           status, routes, storage, amenities, permissions
+                           (staff perms, admin perms, PG feature flags),
+                           navAccess (staff page access)
   validation/              Zod schemas
-  client/                  Browser helpers: uploader, imageCompress, qrcode,
-                           receiptPdf, upi, bankCsv, logger
+  client/                  Browser helpers: api (fetch + panel headers), tabSession
+                           (per-tab panel/slot/expected uid), scrollLock, uploader,
+                           imageCompress, qrcode, receiptPdf, upi, bankCsv, push,
+                           rentReminders, localData, logger, …
   server/                  SERVER-ONLY
     firebase-admin.ts      Admin SDK init (emulator-aware)
-    auth/                  session (getServerUser), sessionRegistry (single
-                           active session), entitlements (perms + feature flags)
-    api/                   withAuth (+ permission/feature gates), withRateLimit,
-                           withErrorHandler (ZodError→400), withValidation, withCronAuth
-    security/              portalAuth (PIN + lockout), tokens, csp
-    storage/               b2.ts (S3 ops incl. public-read + publicObjectUrl), provider.ts
-    monitoring/            logger (PII redaction), metrics
-    services/              owners, properties, beds, tenants, rent, deposits,
-                           expenses, maintenance, photos, reviews, support,
-                           analytics, staff, subscriptions, notifications, email,
-                           adminOverview, systemLogs, discovery, residents, guests
+    auth/                  session (getServerUser), panelCookies (per-panel,
+                           per-slot cookies), sessionRegistry (single active
+                           session + logout tombstone), entitlements (cached staff
+                           perms, admin perms, PG feature flags)
+    api/                   withAuth, withRateLimit, withErrorHandler, withValidation,
+                           withCronAuth
+    security/              portalAuth (PIN + lockout), tokens, csp, secrets
+    storage/ backup/ export/ email/ monitoring/
+    services/              see §5
 
 components/
-  ui/                      Design system: button, input, card, drawer, modal,
-                           data-table, status-dot, badge, avatar, skeleton,
-                           confirm-dialog, bottom-tab-bar, phone-input, otp-input, …
-  auth/                    IdleLogout (tiered idle auto-logout + warning)
-  owner/                   BedGrid, BedCard, RoomCard, StatsBar, AddTenantModal,
-                           PropertySetupWizard, PropertySwitcher, AddPropertyCard,
-                           DocumentUploader, TenantPhotoGallery, PgPhotoGallery,
-                           StaffPermissionsEditor, OwnerOnlyGuard,
-                           WhatsAppReminderModal, BankCsvReconciler
-  resident/                PgDetailDrawer, RateStaffSection
-  admin/                   AdminPgFeatures, AdminPgManage
+  ui/                      Design system: button, input, card, drawer, confirm-dialog,
+                           bottom-tab-bar, dashboard-kit, skeletons, status-badge, …
+  layout/ brand/ auth/ pwa/ notifications/
+  owner/                   BedGrid, BedCard, RoomCard, StatsBar, OccupancySummary,
+                           AddTenantModal, PropertySetupWizard, PropertySwitcher, …
+  join/                    JoinThread (owner⇄resident chat), ConfirmRoomForm
+  resident/ tenant/        PG detail drawer, staff rating · pass-portal views
+  admin/                   AdminShell (shared bottom bar), AdminSidebar, AdminLogin,
+                           AdminPgDetailView, AdminPgManage, AdminPgFeatures, …
   support/                 SupportChat, AdminSupportPanel
-  tenant/                  TenantPortalView, RentStatusCard, DepositVault,
-                           ProofUploader, RaiseIssue
 
 hooks/                     useAuth, useOwner (session + selected property),
-                           useBeds, useTenants
-proxy.ts                   Next middleware: CSP (+ nonce) + optimistic auth redirect
+                           useBeds, useTenants, useAsyncData, useNotifications,
+                           useScrolled, useSessionExpiryRedirect
 firestore.rules            Server-write-only, owner-scoped reads
 firestore.indexes.json     Composite indexes
 infra/                     B2 CORS + lifecycle config
-docs/                      runbook, data-inventory, multi-property-plan
-scripts/                   bootstrapAdmin, smokeAdminSdk
-tests/unit/                Vitest unit tests
+scripts/                   bootstrapAdmin, smokeAdminSdk, restore-drill, …
+tests/unit/ tests/rules/   Vitest unit tests · Firestore rules tests
+mock/                      Mock-data flow tests (`mock/flows/*.flow.test.ts`)
+e2e/                       Playwright golden paths (global-setup seeds the emulator)
+docs/                      See docs/README.md
 ```
 
 ---
@@ -145,55 +156,80 @@ tests/unit/                Vitest unit tests
 | Role | Who | Access |
 |---|---|---|
 | **Owner** | PG proprietor | Full control of their own account + properties |
-| **Staff (Warden)** | Caretaker invited by an owner | Scoped to that owner (custom claim `role:staff, ownerId`). **Per-staff granular permissions** (each staff member independent) decide which actions they can perform — see below. Owner-only pages (Billing, Settings, Staff mgmt) are hidden from staff and blocked server-side. |
-| **Resident** | Logged-in resident account | Own panel (`/resident/*`): my PGs, payment history, issues, PG discovery, reviews. Phone + password / Google; claim `role:resident`; **linked to tenant records by phone**. |
-| **Tenant (portal)** | Resident without an account | Quick portal via hashed token + last-4-phone PIN (no login) — still supported alongside resident accounts |
-| **Admin** | Platform operator | Cross-PG oversight (custom claim `admin:true`). **Super-access:** sees every PG's full details + history (owner, staff + permissions + ratings, rent/deposits/expenses/maintenance/reviews/logs) and can **act on an owner's behalf** — edit owner settings, set any staff member's permissions, suspend/reactivate/soft-revoke staff, and toggle per-PG feature access. Every admin action is logged. |
+| **Staff (Warden)** | Caretaker invited by an owner | Scoped to that owner (custom claim `role:staff, ownerId`). **Per-staff permissions** decide what they can do. Owner-only pages (Billing, Settings, Staff, Utilities) are hidden and blocked server-side. A suspended PG (owner suspended) blocks its staff too. |
+| **Resident** | Logged-in resident account | Own app (`/resident/*`): stays, bills, notices, issues, discovery, join requests, reviews. Claim `role:resident`. **Linked to a stay only by `tenants.residentUid`** (see below) — never by phone. |
+| **Tenant (pass portal)** | Resident without an account | Hashed token + last-4-phone PIN portal (no login). |
+| **Admin** | Platform operator | Custom claim `admin:true` + `admin_users/{uid}`. **Super** admins have every permission and alone manage admins; other admins get granted permissions: `platform.view`, `pg.manage`, `subscriptions.manage`, `support.manage`, `reviews.moderate`, `logs.view`. Every admin action is logged. |
 
 **Per-staff permissions (`lib/constants/permissions.ts`).** Each staff doc carries
-an independent `permissions[]` (no merging between staff): `collect_rent`,
-`manage_tenants`, `manage_beds`, `manage_guests`, `manage_maintenance`,
-`manage_expenses`, `manage_photos`, `view_analytics`. Owners set them per staff
-member in the Staff page; admins can set them too. **Enforced server-side** in
-`withAuth({ permission })` — owner/admin bypass. A fresh warden gets a sensible
-default (day-to-day ops, not expenses/analytics).
+an independent `permissions[]`: `collect_rent`, `manage_tenants`, `manage_beds`,
+`manage_guests`, `manage_maintenance`, `manage_expenses`, `manage_photos`,
+`view_analytics` (and the others listed in `STAFF_PERMISSIONS`). Enforced in
+`withAuth({ permission })`; owner bypasses. Staff menus are filtered by
+`canAccessPage()` (`lib/constants/navAccess.ts`). Staff can only be invited with an
+email that has no other PGPass account (an owner, resident, admin or another PG's
+staff is refused).
 
-**Admin per-PG feature flags (`PG_FEATURES`).** The admin can enable/disable whole
-features for one PG: `discovery`, `reviews`, `photo_gallery`, `guests`, `staff`,
-`analytics`, `maintenance`, `expenses`. Stored on the owner doc (`features` map),
-**fail-open** (enabled unless explicitly `false`), **enforced server-side** via
-`withAuth({ feature })` and in the relevant services (reviews/discovery check it
-directly since residents have no `ownerId` claim). A short-TTL cache
-(`lib/server/auth/entitlements.ts`) keeps these reads off the hot path; writes
-invalidate it.
+**Admin per-PG feature flags (`PG_FEATURES`).** `discovery`, `reviews`,
+`photo_gallery`, `guests`, `staff`, `analytics`, `maintenance`, `expenses`.
+Stored on the owner doc (`features`), **fail-open**, enforced via
+`withAuth({ feature })` and directly in services that residents reach
+(reviews, discovery). Cached briefly in `lib/server/auth/entitlements.ts`.
 
-**Resident experience:** residents sign up (phone + name + Google/email) → account
-links to any tenant records a PG owner created for that phone. They can browse a
-**public PG directory** (`/api/discover` — only owner-listed PGs, public-safe
-fields, with cover photo + rating), open a **PG detail page** (gallery, reviews,
-amenities, contact), request to join (owner approves, then creates the tenancy),
-**review their PG** and **rate individual staff/wardens**, and manage everything
-from `/resident/*`. Collections: `residents`, `join_requests`; properties gain
-`city`/`area`/`isListed` for discovery.
+### Resident ⇄ stay linking (per stay, never by phone)
 
-**Session (single active login, Jio/Hotstar-style).** Firebase ID token →
-`POST /api/auth/session` mints a httpOnly `__session` cookie (7-day) **plus** a
-`__pgp_sid` session-id cookie registered on the user doc (`currentSessionId`).
-Only one device is active per account: a new explicit login supersedes older
-devices (the client first asks "log in here and sign out there?" — shown only
-**after** successful authentication). A superseded device's next call /
-page-load is rejected (`SESSION_SUPERSEDED`) and it signs out to
-`/login?kicked=1`. Explicit logout revokes refresh tokens + clears the
-registration (logs out everywhere). Admins are exempt (multi-screen consoles).
-`withAuth` and the `(owner)` layout enforce this on every call/render.
-Implementation: `lib/server/auth/sessionRegistry.ts`.
+A tenant record (a "stay") is shown in a resident's app only when
+`tenants.residentUid == <their uid>`. It is set in exactly two ways:
 
-**Idle auto-logout.** After inactivity the session ends for safety, tiered by
-privilege: **admin 15 min · owner/staff 30 min · resident 60 min**
-(`IDLE_TIMEOUT_MINUTES`), with a 60-second "Stay signed in" warning. On logout
-(manual or idle) all app-owned **local** storage is cleared (`clearLocalData()` —
-`pgpass_*` keys + sessionStorage); never DB/server data. Component:
-`components/auth/IdleLogout.tsx`, mounted by each shell.
+1. **Join-request confirm** — the owner confirms a room for a resident's
+   request; `tenantsService.createTenant(..., { joinRequestId })` creates the stay
+   with `residentUid` and closes the request **in one transaction**.
+2. **Link with pass** — `POST /api/resident/link` with the stay's pass link/token
+   **and** its PIN (`residentsService.linkWithPass`, transactional, rate-limited,
+   uses the portal lockout). A stay already linked to another account is refused.
+
+A phone number typed at sign-up is contact data only; it grants nothing. Every
+resident read (`/api/resident/*`) checks `assertOwnTenant` (residentUid match).
+Existing stays created before 2 Dec 2026 have no `residentUid`: those residents
+link once with their pass (shown on Home as "Link your stay").
+
+### Join-a-PG flow
+
+```
+resident: Discover → PG → "Request to join"        status: pending
+owner:    /requests → Accept  (no bed allocated)    status: accepted
+both:     private chat thread + call/WhatsApp; agree on room, rent, move-in
+owner:    "Confirm room" → pick property/room/bed   status: completed
+          → stay created + linked to the resident in one transaction
+either:   owner declines (optional reason) / resident withdraws → declined | cancelled
+```
+
+At most 5 open requests per resident, one open request per PG. Legacy
+`approved` requests read as `completed`. Notifications (in-app) go both ways and
+deep-link to `/requests?id=…` (owner) and `/resident/requests?id=…` (resident).
+
+### Sessions (multi-panel, multi-account, single active device)
+
+- **Panels & slots.** Owner/staff, resident and admin panels have separate
+  cookies, each with 4 slots (0–3) so one browser can hold several accounts
+  (`?pgp_u=<slot>`; `lib/constants/limits.ts`, `lib/server/auth/panelCookies.ts`).
+  Every API call carries `X-PGPass-Panel` and `X-PGPass-Slot` from the tab.
+- **Expected-uid guard.** Each tab also sends the uid it was rendered for
+  (`X-PGPass-Uid`). If that slot's cookie now belongs to another account (signed
+  in elsewhere in the same browser), `withAuth` refuses with 409
+  `ACCOUNT_SWITCHED` and the tab reloads (at most once per 15 s) instead of
+  acting on the wrong account. Downloads use `?pgp_uid=` for the same check.
+- **Single active device per account.** Login mints a 7-day httpOnly session
+  cookie + a session-id cookie registered on the user doc (`currentSessionId`).
+  A newer login (after a "log in here and sign out there?" prompt) supersedes
+  older devices → `SESSION_SUPERSEDED` → `/login?kicked=1`. Explicit logout
+  revokes refresh tokens and writes a **tombstone** id (`loggedout:<uuid>`) so no
+  old cookie re-validates. Admins are exempt (multi-screen consoles).
+  Implementation: `lib/server/auth/sessionRegistry.ts`.
+- **Idle auto-logout**: admin 15 min · owner/staff 30 min · resident 60 min
+  (`IDLE_TIMEOUT_MINUTES`) with a 60 s warning; local storage (`pgpass_*` +
+  sessionStorage) is wiped on logout — never server data.
+- **Suspension** (admin) ends the owner's and their staff's sessions.
 
 ---
 
@@ -201,289 +237,248 @@ privilege: **admin 15 min · owner/staff 30 min · resident 60 min**
 
 | Service | Responsibility |
 |---|---|
-| `owners` | Owner profile upsert (bounds-clamped, authoritative); plan quotas; due-day / late-fee config; per-PG `features` map |
-| `properties` | Multi-property. Primary property id == ownerId (lazy-materialized); create/list |
-| `beds` | Create (single/batch), list, update; property-scoped bed IDs; **soft-delete** (`deletedAt`; revive-on-recreate; quota counts active only) |
-| `tenants` | Atomic create (bed + portal token + initial rent), soft-delete (7-day undo), restore, move-out settlement |
-| `rent` | List, create, **confirm** (per-property receipt #), **partial/advance** payment, reverse (audited), reject claim, reminders, **defaulter aging**, **bulk confirm** |
-| `deposits` | Ledger (installment/deduction/refund); **refund lifecycle** (pending→issued) |
-| `expenses` | Record/list operating costs; monthly totals; **soft-delete** (kept for audit, excluded from lists + totals) |
-| `maintenance` | Tenant-raised tickets; owner triage (open→in_progress→resolved) |
-| `utilities` | Utility bills: dry-run **preview**, draft with frozen per-resident allocation (pure maths in `lib/utilitySplit.ts`), **apply to rent** (one txn, idempotent), **void** (reverses charges, audit log). Owner-only |
-| `assets` | Room/common-area inventory: create, edit (append-only `history`), soft-delete; summary via `lib/assets.ts` |
-| `photos` | **Private** tenant photos: B2 upload intent/confirm (magic-byte + SHA-256), presigned view URLs, per-tenant gallery. **Public PG gallery:** categorized public-read photos (`property_photos`), count-capped, cover-photo denormalized onto the property for search |
-| `reviews` | **PG reviews** (verified tenant/guest/staff only, 1–5★ + text, auto-public, admin-hideable) + **staff ratings** (resident → individual warden); aggregates (`reviewAgg`/`ratingAgg`) maintained transactionally; eligibility + feature-gate enforced |
-| `support` | Owner↔admin live chat (`support_threads` + `messages`), unread counters, per-owner threads (never merged) |
-| `analytics` | Per-owner occupancy, collection %, 6-month trend, aging, net-of-expenses |
-| `staff` | Invite (sets custom claims + setup link), suspend/reactivate, **per-staff permissions**, **soft-revoke** (record kept, claims wiped, tokens revoked). Owner- or admin-actioned |
-| `subscriptions` | Plan upgrade request + admin approval (idempotent) |
-| `notifications` | Admin + owner notifications |
-| `email` | Optional transactional email (no-op unless configured) |
-| `adminOverview` | Platform-wide totals + per-PG overview (incl. staff + permissions + ratings); `getPgAdminDetail` on-demand per-PG history |
-| `systemLogs` | Persist errors + business/security events for the admin log viewer |
-
-Server auth helpers (`lib/server/auth/`): `sessionRegistry` (single active
-session), `entitlements` (cached per-staff permissions + per-PG feature flags),
-`session` (`getServerUser` for RSC).
+| `owners` | Owner profile upsert (clamped); plan quotas; due-day / late-fee / notice config; `features` map |
+| `ownerAvatar` | Private owner profile photo (B2, ≤1 MB) |
+| `properties` | Multi-property. Primary property id == ownerId (lazy); create/list |
+| `beds` | Create (single/batch — never overwrites a live bed), list, transactional update/soft-delete; rename/delete blocked while occupied |
+| `tenants` | Atomic create (bed + pass token + first bill; optional `joinRequestId` → links `residentUid` + completes the request), soft-delete (7-day undo), restore, move-out settlement; both cancel future bills |
+| `rent` | List, create, confirm (per-property receipt #), partial/advance, reverse (audited), reject claim, reminders (SMS/email/WhatsApp), defaulters, bulk confirm; `cancelled` bills are read-only |
+| `deposits` | Ledger (installment/deduction/refund); refund lifecycle |
+| `expenses` | Operating costs; soft-delete |
+| `utilities` | Utility bills: preview, frozen allocations, apply to rent, void (owner-only) |
+| `assets` | Room/common-area inventory with append-only history |
+| `maintenance` | Resident/portal tickets; owner triage |
+| `tasks` · `visitors` · `notices` | Staff tasks · visitor log · notices to residents (in-app + push) |
+| `guests` | Short-stay guests (per-night/flat), bed held as `guest` |
+| `photos` | Private resident photos (B2 intent/confirm, magic-byte + SHA-256, presigned view URLs); public PG gallery |
+| `reviews` | PG reviews (verified + linked stays only) + staff ratings; transactional aggregates |
+| `discovery` | Public PG search (listed + `discovery` feature on; case-tolerant city) and PG detail |
+| `joinRequests` | Join-a-PG lifecycle + message thread + unread counters (see §4) |
+| `residents` | Register (refuses owner/staff/admin accounts), `linkWithPass`, my stays, `assertOwnTenant`, `uidForTenant` / `emailForTenant` (by `residentUid` only) |
+| `summary` | Scale-safe dashboard totals via COUNT/SUM aggregations |
+| `analytics` · `reports` | Charts data · CSV exports |
+| `support` | Owner↔admin live chat |
+| `staff` | Invite (claims + setup link), suspend/reactivate, permissions, soft-revoke (tombstones sessions) |
+| `subscriptions` | Plan upgrade request + admin approval |
+| `notifications` | Legacy `owner_notifications` / `admin_notifications` |
+| `userNotifications` | In-app notification centre (`notifications/{id}` per recipient uid) |
+| `push` | FCM tokens + `sendToUser` (best-effort) |
+| `email` · `gmail` · `residentEmail` · `sms` | Optional delivery channels (no-op unless configured) |
+| `adminOverview` · `adminPg` · `adminAccounts` · `adminResidents` · `adminUsers` | Admin: totals + per-PG detail · feature flags · suspend/reactivate · platform residents search · admin users & permissions |
+| `systemLogs` | Errors + business/security events for the admin log viewer |
 
 ---
 
 ## 6. API Routes (`app/api/`)
 
-**Auth:** `POST/DELETE /auth/session` (session cookie).
+**Auth:** `POST/DELETE /auth/session`.
 
-**Owner data (session-auth, owner/staff):**
-- `/owners` `GET PUT`
-- `/properties` `GET POST`
+**Owner data (owner/staff session):**
+- `/owners` `GET PUT` · `/owners/bootstrap` `GET` · `/owners/summary` `GET` · `/owners/avatar` `GET POST DELETE`
+- `/owners/gmail` `GET DELETE` · `/owners/gmail/connect` · `/owners/gmail/callback`
+- `/owners/join-requests` `GET POST` (list · accept/decline) · `/owners/join-requests/[id]/confirm` `POST` (confirm room → stay) — staff need `manage_tenants`
+- `/join-requests/[id]/messages` `GET POST` (owner or the requesting resident)
+- `/properties` `GET POST` · `/properties/photos` `GET POST PUT` · `/properties/photos/[photoId]` `DELETE`
 - `/beds` `GET POST` · `/beds/[id]` `GET PATCH DELETE` · `/beds/batch` `POST`
 - `/tenants` `GET POST` · `/tenants/[id]` `GET DELETE` · `/tenants/[id]/moveout` · `/tenants/[id]/restore`
-- `/rent` `GET POST` · `/rent/[id]/confirm` · `/rent/[id]/partial` · `/rent/[id]/reverse` · `/rent/[id]/reminded` · `/rent/bulk-confirm` · `/rent/defaulters`
+- `/rent` `GET POST` · `/rent/[id]/confirm` · `/partial` · `/reverse` · `/reminded` · `/send-email-reminder` · `/rent/bulk-confirm` · `/rent/send-reminders` · `/rent/defaulters`
 - `/deposits/[tenantId]` `GET POST` · `/deposits/refunds` `GET` · `/deposits/refunds/[depositId]` `PATCH`
 - `/expenses` `GET POST` · `/expenses/[id]` `DELETE`
 - `/maintenance` `GET POST` · `/maintenance/[id]` `PATCH`
-- `/utilities` `GET POST` · `/utilities/preview` `POST` · `/utilities/[id]` `GET` · `/utilities/[id]/apply` `POST` · `/utilities/[id]/void` `POST` (**owner-only**)
-- `/assets` `GET POST` · `/assets/[id]` `GET PATCH DELETE` (read: owner/staff; write: staff need `manage_beds`)
-- `/analytics` `GET` · `/staff` `GET POST` · `/staff/[staffUid]` `PATCH DELETE PUT` (PUT = set permissions)
+- `/utilities` `GET POST` · `/utilities/preview` · `/utilities/[id]` `GET` · `/[id]/apply` · `/[id]/void` (owner-only)
+- `/assets` `GET POST` · `/assets/[id]` `GET PATCH DELETE`
+- `/tasks` `GET POST` · `/tasks/[id]` `PATCH DELETE` · `/visitors` `GET POST` · `/visitors/[id]/checkout`
+- `/notices` `GET POST` · `/notices/[id]` `PATCH DELETE` · `/guests` `GET POST` · `/guests/[id]/checkout`
+- `/analytics` `GET` · `/reports` `GET` · `/reports/export` `GET`
+- `/staff` `GET POST` · `/staff/[staffUid]` `PATCH PUT DELETE`
 - `/billing/upgrade` `POST` · `/flags` `POST`
-- `/photos` `GET` · `/photos/[photoId]/url` `GET` · `/uploads/intent` `POST` · `/uploads/confirm` `POST`
-- `/properties/photos` `GET POST PUT` (PG gallery: intent/confirm) · `/properties/photos/[photoId]` `DELETE`
-- `/support/messages` `POST PATCH` (owner↔admin chat: send / mark-read)
+- `/photos` `GET` · `/photos/[photoId]/url` `GET` · `/uploads/intent` · `/uploads/confirm`
+- `/support/messages` `POST PATCH`
 
-Owner/staff write routes carry a staff `permission` gate and (where applicable) a
-per-PG `feature` gate in `withAuth`; destructive ops (tenant/bed delete, restore,
-rent reverse) stay owner-only.
+Destructive ops (tenant/bed delete, restore, rent reverse) stay owner-only.
 
-**Resident (session-auth, resident/tenant):**
-- `/resident/me` `GET` · `/resident/tenancy/[tenantId]` `GET` · `/resident/tenancy/[tenantId]/issue` `POST` · `/resident/register` `POST`
-- `/reviews` `POST` (submit PG review) · `/reviews/staff` `GET POST` (staff ratings)
-- `/discover/[propertyId]/join` `POST`
+**Any signed-in user:** `/notifications` `GET` (`?countOnly=1` for badges) ·
+`/notifications/read` `POST` · `/notifications/compose` `POST` (owner → residents) ·
+`/push/subscribe` `POST DELETE`.
 
-**Tenant portal (token + PIN):** `/portal/[token]/unlock` · `/rent/[id]/claim` · `/maintenance` (POST) · `/uploads/*` · `/photos/[photoId]/url`.
+**Resident (resident session):**
+- `/resident/register` `POST` · `/resident/me` `GET` · `/resident/link` `POST` (link a stay with pass + PIN) · `/resident/export` `GET` (DPDP data download)
+- `/resident/tenancy/[tenantId]` `GET` · `/issue` `POST` · `/notices` `GET` (all via `assertOwnTenant`)
+- `/resident/join-requests` `GET` · `/resident/join-requests/[id]/cancel` `POST` · `/discover/[propertyId]/join` `POST`
+- `/reviews` `POST` · `/reviews/staff` `GET POST`
 
-**Admin (admin claim):** `/admin/overview` · `/admin/accounts` · `/admin/claims` · `/admin/subscriptions` · `/admin/logs` · `/admin/support` `GET POST` (chat) · `/admin/reviews` `PATCH` (hide/unhide) · `/admin/features` `GET PATCH` (per-PG feature flags) · `/admin/manage` `POST` (act-as-owner: edit owner, set staff perms/status, revoke staff) · `/admin/pg-detail` `GET` (full per-PG history).
+**Tenant pass portal (token + PIN):** `/portal/[token]/unlock` · `/rent/[id]/claim` ·
+`/maintenance` (POST) · `/uploads/*` · `/photos/[photoId]/url`.
 
-**Public (no auth, rate-limited):** `/discover` `GET` (PG search) · `/discover/[propertyId]` `GET` (PG detail: gallery + reviews + contact) · `/reviews` `GET` (visible PG reviews).
+**Admin (admin claim + per-admin permission):** `/admin/me` · `/admin/overview` ·
+`/admin/pg-detail` (pass token only with `pg.manage`) · `/admin/residents` ·
+`/admin/accounts` `POST PATCH` · `/admin/claims` · `/admin/subscriptions` `GET POST` ·
+`/admin/logs` · `/admin/support` `GET POST` · `/admin/reviews` `PATCH` ·
+`/admin/features` `GET PATCH` · `/admin/manage` `POST` (act-as-owner) ·
+`/admin/admins` `GET POST` · `/admin/admins/[adminUid]` `PATCH` (super only).
 
-**Cron (Bearer `CRON_SECRET`):** `/cron/metrics` (nightly metrics + auto-generate next month's rent) · `/cron/cleanup` (purge expired) · `/cron/backup` (AES-256-GCM encrypted backup → B2).
+**Public (no auth, rate-limited):** `/discover` · `/discover/[propertyId]` ·
+`/reviews` `GET` · `/health` · `/logs` (client error ingest).
 
-**Public:** `/health` · `/logs` (rate-limited error ingest).
+**Cron (Bearer `CRON_SECRET`):** `/cron/metrics` (metrics + next month's rent) ·
+`/cron/cleanup` (retention) · `/cron/backup` (encrypted backup → B2).
 
 ### API wrapper chain
 
-`withErrorHandler` (sanitizes errors, logs to `system_logs`; maps `ZodError` → clean
-400) → `withAuth` (verifies cookie, role, account status, **single-active-session**,
-optional staff **`permission`** + per-PG **`feature`** gate) → `withRateLimit`
-(sensitive tier = Firestore-backed & distributed; standard tier = in-memory
-best-effort) → `withValidation` (Zod) → handler. Cron routes use `withCronAuth`
-(timing-safe). Validation is two-layer: thin route guards (presence/type) +
-**authoritative service-layer** enforcement (clamp/whitelist/trim) — services never
-trust client input even when a schema ran upstream.
+`withErrorHandler` (sanitizes errors, logs to `system_logs`; `ZodError` → 400) →
+`withAuth` (cookie for the tab's panel/slot, role, account status, expected uid,
+single active session, staff `permission`, PG `feature`, admin permission) →
+`withRateLimit` (sensitive tier Firestore-backed; standard tier in-memory) →
+`withValidation` (Zod) → handler. Cron routes use `withCronAuth` (timing-safe).
+Services re-validate (clamp/whitelist/trim) — they never trust client input.
 
 ---
 
 ## 7. Data Model (Firestore)
 
 **Multi-tenant rule:** every business doc carries `ownerId`; reads are scoped to
-it. Multi-property adds an optional `propertyId` (defaults to `ownerId` for the
-owner's **primary** property, so legacy single-PG data needs no migration).
+it. `propertyId` defaults to `ownerId` for the owner's **primary** property.
 
 | Collection | Key fields |
 |---|---|
-| `owners` | account: name, email, phone, upiId, plan, max* quotas, `nextReceiptSeq` (legacy), **`features`** map (admin per-PG flags), **`currentSessionId`** (single active session), `coverPhotoUrl` (denormalized), `reviewAgg` on primary property |
-| `properties` | `id`(==ownerId for primary), pgName, address, floors, rent config, `rentDueDay`, late-fee, **per-property `nextReceiptSeq`**, `city`/`area`/`isListed` (discovery), mirrored `features`, `coverPhotoUrl`, `reviewAgg` |
-| `beds` | ownerId, propertyId, room/bed label, `rentAmountPaise`, status, denormalized tenant snapshot, **`deletedAt`** (soft-delete; `null` = active) |
-| `tenants` | ownerId, propertyId, bedId, name, phone, `phoneLast4`, idProofType, emergency contact, deposit, `deletedAt`, portal `token` |
-| `rent_records` | id=`{tenantId}_{period}`, ownerId, propertyId, period(YYYY-MM), lineItems, `amountDuePaise`/`amountPaidPaise`, status(pending/verify/paid), dueDate, `receiptNumber` |
-| `deposits` | ownerId, propertyId, tenantId, type(installment/deduction/refund), amountPaise, `refundStatus` |
-| `expenses` | ownerId, propertyId, category, amountPaise, period, vendor, **`deletedAt`** (soft-delete) |
-| `maintenance_tickets` | ownerId, propertyId, tenantId, category, description, status |
-| `utility_bills` | ownerId, propertyId, type, provider, period, scope(room/property), roomNumber, `label`, `totalPaise`, `meter`{previous,current,units,reset}, rule(equal/occupancy_days/custom), **`allocations[]`** (per resident: days, weight, `sharePaise`, `roundingPaise`, status pending/applied/skipped/reversed, skipReason, rentRecordId), status(draft/partial/applied/void), `history[]`, `dedupeKey` (server-only), **`deletedAt`** (set on void) |
-| `assets` | ownerId, propertyId, location(room/common), roomNumber, name, category, quantity, condition(good/fair/damaged/missing), purchaseDate, warrantyUntil, notes, **`history[]`** (append-only), **`deletedAt`** |
-| `movein_photos` | ownerId, propertyId, tenantId, photoType, objectKey, sha256 (**private**; metadata only, bytes in B2) |
-| `property_photos` | ownerId, propertyId, category, caption, sharingType, `publicUrl` (**public-read**), objectKey — PG gallery for discovery |
-| `pg_reviews` | id=`{propertyId}_{reviewerUid}`, ownerId, propertyId, reviewerRole, rating(1–5), text, `hidden` (admin). **Public get** |
-| `staff_ratings` | id=`{staffUid}_{reviewerUid}`, staffUid, ownerId, rating, note (resident→warden; owner/admin read) |
-| `support_threads` / `.../messages` | one thread per owner (id==ownerId): lastMessage, unread counters; messages (sender owner/admin, text) |
-| `staff` | ownerId (immutable), role, accountStatus (active/suspended/**revoked**), **`permissions[]`**, `ratingAgg`, **`deletedAt`** (soft-revoke) |
-| `residents` | uid, name, phone (links to tenants by phone), `currentSessionId` |
-| `join_requests` | propertyId, ownerId, residentId, residentPhone, status (server-only R/W) |
+| `owners` | name, email, phone, upiId, plan, quotas, `features`, `currentSessionId`, `gmail` (encrypted), `avatarKey` |
+| `properties` | pgName, address, floors, rent config, `rentDueDay`, late fee, per-property `nextReceiptSeq`, `city`/`area`/`isListed`, `coverPhotoUrl`, `reviewAgg` |
+| `beds` | ownerId, propertyId, room/bed label, `rentAmountPaise`, status, tenant snapshot (`tenantId`), `deletedAt` |
+| `tenants` | ownerId, propertyId, bedId, name, phone (contact), `phoneLast4`, email (optional), idProofType, emergency contact, deposit, **`residentUid`** (linked account; set by join-request confirm or pass link), `moveInDate`, `moveOutDate`, `deletedAt` |
+| `rent_records` | id=`{tenantId}_{period}`, ownerId, propertyId, period, lineItems, `amountDuePaise`/`amountPaidPaise`, status (`pending`/`verify`/`paid`/**`cancelled`**), dueDate, `receiptNumber` |
+| `deposits` | ownerId, propertyId, tenantId, type, amountPaise, `refundStatus` |
+| `expenses` · `utility_bills` · `assets` | see services; all soft-delete |
+| `maintenance_tickets` · `staff_tasks` · `visitors` · `notices` · `guest_stays` | ownerId/propertyId scoped |
+| `movein_photos` | private photo metadata (bytes in B2) |
+| `property_photos` | public PG gallery |
+| `pg_reviews` · `staff_ratings` | reviews (public get) · staff ratings |
+| `support_threads/{ownerId}/messages` | owner↔admin chat |
+| `staff` | ownerId, role, accountStatus (active/suspended/revoked), `permissions[]`, `currentSessionId`, `deletedAt` |
+| `residents` | uid, name, phone (**contact only — grants no access**), email, `currentSessionId` |
+| `join_requests` (+ `/messages`) | propertyId, ownerId, residentId, residentName, residentPhone, message, preferences, status (`pending`/`accepted`/`declined`/`cancelled`/`completed`; legacy `approved`), declineReason, tenantId/bedId/room/bed on completion, `unreadOwner`/`unreadResident`, `lastMessageAt` — **server-only** |
+| `notifications` | per-recipient in-app notifications (`recipientUid`, type, title, body, url, read) |
+| `push_tokens` | `{sha256(token)}` → uid, token, platform (server-only, not backed up) |
+| `admin_users` | role (`super`/`admin`), permissions, accountStatus |
 | `subscription_requests` | ownerId, requestedPlan, utrReference, status |
 | **Server-only** | `portal_tokens`, `portal_lockouts`, `utr_claims`, `rate_limits`, `idempotency_keys`, `audit_logs`, `metrics`, `admin_notifications`, `owner_notifications`, `support_flags`, `system_logs` |
 
-**Soft-delete everywhere:** business-data deletions are soft (`deletedAt` + status)
-— staff (revoke), beds, expenses, tenants — never hard-deleted. Reads/queries
-exclude `deletedAt`; records are kept for history/audit. (The only hard removals
-are the nightly retention sweep of already-soft-deleted tenants past the 7-day
-undo window, expired ephemeral tokens/lockouts, and PG gallery photo deletes.)
+**Soft-delete everywhere:** staff (revoke), beds, expenses, tenants, assets,
+utility bills — never hard-deleted. Hard removals only: the nightly retention
+sweep (soft-deleted tenants after **365 days**, `RETENTION_TENANT_DAYS`), expired
+tokens/lockouts/rate-limit docs, and PG gallery photo deletes.
 
-**Rent status lifecycle:** `pending → verify → paid`. Tenant claims with a UPI UTR
-(deduped in `utr_claims`) → `verify`; owner confirms → `paid` + atomic
-per-property receipt number. Paid can be reversed (audited).
+**Rent status lifecycle:** `pending → verify → paid` (UTR claim → owner confirm
+→ per-property receipt number). Paid can be reversed (audited). Bills of a stay
+that is moved out or soft-deleted become **`cancelled`** (append-only; restore
+re-opens them). Cancelled bills are excluded from dues, reminders and totals.
 
 ---
 
 ## 8. Features
 
-**Owner dashboard** — bed grid (room/floor view, windowed for large PGs), live
-occupancy & collection stats, add tenant, mark paid / record partial payment,
-verify payment proof, reverse payment (confirm dialog), vacate, WhatsApp reminder
-queue, bank-CSV UTR reconciliation, **month navigator** (view/collect any month),
-**overdue banner**, **pending-refunds banner**, **bulk "Mark All Paid"**,
-per-tenant document vault (ID proof + agreement) & photo gallery, emergency
-contact.
+**Home (owner `/dashboard`)** — headline stats (each tile links to its page:
+This Month → `/beds?status=paid`, Pending Dues → `/beds?status=pending`, etc.),
+occupancy summary, overdue + pending-refunds banners, join-request banner,
+quick actions.
 
-**Rent & money** — 0%-fee direct UPI (QR + copy), proration & line items,
-partial/advance payments, configurable due-day, **late-fee + defaulter aging**,
-sequential HRA PDF receipts (per property), deposit ledger with refund workflow.
+**Rooms & Beds (`/beds`)** — bed grid by floor/room (windowed), filters via
+`?status=` and `?bed=<id>` (opens that bed), add tenant, mark paid / partial /
+verify proof / reverse, vacate, WhatsApp reminder queue, bank-CSV reconciliation,
+month navigator, bulk "Mark All Paid" (confirm), per-resident documents & photos.
+Staff who can't read resident/rent data see the beds without amounts.
 
-**Reminders** — tapping "remind" **auto-sends via SMS (tenant) + email (linked
-resident)** when a provider is configured (`SMS_API_URL`/`RESEND_API_KEY`);
-otherwise falls back to the free "open WhatsApp with prefilled message" flow.
-Both channels are no-op/best-effort by default, so the app stays ₹0 out of the box.
+**Join requests (`/requests`, resident `/resident/requests`)** — see §4.
 
-**Guests (short stay)** — a lightweight flow separate from full-time tenants, for
-people staying a day to a few days: **"Check in Guest"** picks a vacant bed, sets
-dates, and charges **per-night (rate × nights) or a flat total** up front. The bed
-is held as `guest` and **auto-frees on checkout**. A **Guests page** lists
-"staying now" (with checkout) + history. No monthly rent cycle, deposit ledger, or
-portal — it's deliberately quick. (`guest_stays` collection, `guests.service`,
-`/api/guests` + `/api/guests/[id]/checkout`.)
+**Rent & money** — direct UPI (QR + copy, 0% fee), proration & line items,
+partial/advance, due-day, late fee + defaulter aging, HRA PDF receipts, deposit
+ledger with refund workflow.
 
-**Join requests** — residents who discover a PG publicly request to join; the owner
-sees a dashboard banner and **Accept** pre-fills the Add-Tenant form with the
-resident's name + phone (phone auto-links the resident account) — then taps a
-vacant bed to finish. (`/api/owners/join-requests`.)
+**Reminders** — SMS (tenant phone) and email (stay email, else the linked
+resident's) when configured, from the owner's Gmail if connected; otherwise
+the free WhatsApp prefilled-message flow.
 
-**Residents** — searchable + paginated directory, CSV export, portal links,
-soft-delete with 7-day undo, atomic move-out settlement (deductions/refund,
-token revocation, summary).
+**Notifications** — in-app centre for every role (bell + `/notifications`
+pages) with deep links; optional FCM push for rent confirmed, maintenance
+updates, notices, plan approval (`docs/PUSH-NOTIFICATIONS.md`).
 
-**Properties** — one owner, many PGs. Property switcher in the shell; views and
-receipts scope to the selected property; "add property" in Settings.
+**Guests, visitors, tasks, notices, inventory, utilities, expenses,
+analytics, reports** — one page each in the owner console.
 
-**Analytics** — collection %, occupancy, revenue potential, **net of expenses**,
-6-month trend, defaulter aging (dependency-free charts).
+**Residents (`/tenants`)** — searchable directory, CSV export, pass links,
+soft-delete with 7-day undo, move-out settlement. Tapping a resident opens their
+bed in Rooms & Beds.
 
-**Expenses** — log staff salary / utilities / maintenance / vendor bills; feeds
-net-revenue analytics.
+**Properties** — many PGs per owner; property switcher; receipts per property.
 
-**Maintenance** — tenants raise issues from the portal; owner triages to resolved.
-
-**Utilities & transparent split** (`/utilities`, owner-only) — record an
-electricity/water/gas/internet bill for a month, for one room or the whole PG,
-with optional meter readings (a lower current reading is rejected unless the
-meter is flagged reset). Split **equally**, **by days stayed** (move-in and
-move-out day both count) or by **custom** amounts that must add up exactly. The
-sheet shows a live per-resident preview (days, share, +1-paisa rounding) before
-saving. Rounding: floor each exact share, then hand the leftover paise 1 each to
-the largest remainders (ties → name order), so the total always equals the bill.
-Duplicates (same property + room/whole-PG + type + month) are rejected with 409
-unless the earlier bill was voided. **Apply to rent** appends a line item
-(`Electricity · Room 101 · Nov 2026`, `kind:'utility'`, `utilityBillId`) to each
-resident's `{tenantId}_{period}` rent record and raises `amountDuePaise`; a paid
-record goes back to `pending` with its payments kept. Residents with **no rent
-record** for that month, or with a payment **awaiting verification**, are skipped
-with a reason and picked up by re-applying (never double-charged). **Void**
-removes the line from untouched records, appends a negative
-`utility_reversal` line where payments exist, soft-deletes the bill, writes
-`audit_logs` + a system event, and reports any overpayment (never auto-marks paid).
-
-**Room inventory** (`/inventory`, staff-visible) — per-room and common-area
-checklist: name, category, quantity, condition, purchase/warranty dates, notes.
-Every condition/quantity/detail change and delete appends to the item's history.
-Summary: counts by condition, damaged/missing "needs attention", warranties
-ending within 30 days. Staff edits require the `manage_beds` permission
-(labelled "Manage beds & room inventory").
-
-**Staff** — invite warden (scoped custom claims + shareable setup link),
-suspend/reactivate, **soft-revoke** (record kept), and **per-staff permission
-toggles** (each warden independent; enforced server-side). Staff share the owner
-console with owner-only pages hidden + blocked. Owner also sees each warden's
+**Staff** — invite, suspend/reactivate, soft-revoke, per-staff permissions,
 average resident rating.
 
-**PG photo gallery** — owners upload **public**, categorized photos (exterior,
-room + sharing type, bathroom, common, food, amenity) from Settings; shown on the
-public PG search card (cover) + detail page. Public-read on B2, count-capped,
-magic-byte verified.
+**PG gallery, discovery & reviews** — public categorized photos; public
+directory of listed PGs (Settings → Public Listing ON + `discovery` flag);
+verified reviews and staff ratings.
 
-**Reviews** — verified tenants/guests/staff review the PG (1–5★ + text, one per
-person, auto-public, admin can hide); residents separately **rate individual
-staff/wardens**. Aggregate ratings surface on discovery cards + the PG detail
-page; per-staff averages show to owner + admin. Gated by the per-PG `reviews`
-feature flag.
+**Resident app** — Home (my stays, link a stay with pass, download my data),
+Discover, Requests (status, chat, call/WhatsApp, withdraw), Alerts, stay page
+(rent & bills, deposit, notices, raise issue, review).
 
-**Owner↔admin support chat** — owners contact the platform admin via a **live**
-chat (Firestore `onSnapshot`, not polling); admin replies from a per-owner thread
-list in the admin console. (Residents contact their owner via existing
-maintenance/issue flows.)
+**Tenant pass portal** — PIN unlock (lockout), dues, UPI pay, UTR + proof,
+receipts, deposit, raise issue.
 
-**Tenant portal** — PIN unlock (with lockout), view dues, pay via UPI, submit
-UTR + proof, download receipt, view deposit, raise maintenance issue.
+**Admin console** — separate pages: Dashboard (2-per-row tiles, each linking to
+its page), PG Directory (`/admin/pgs`, search) → per-PG detail
+(`/admin/pgs/[ownerId]`: owner, staff, history, act-as-owner, feature flags,
+suspend), Residents (platform search), Upgrade Requests, System Logs (Inspect
+drawer), Owner Support chat, Admins (super only). Optional separate admin host
+(`ADMIN_HOST`).
 
-**Admin** — platform overview; **per-PG deep view** (owner, staff + permissions +
-ratings, and full history: rent/deposits/expenses/maintenance/reviews/logs);
-**act-as-owner** (edit owner settings, set staff permissions, suspend/reactivate/
-soft-revoke staff); **per-PG feature flags**; suspend/reactivate accounts; approve
-plan upgrades; owner support chat; review moderation; system log viewer.
-
-**Billing** — Free / Growth / Pro plans via UPI + admin approval (account-wide quotas).
-
-**Session & safety** — single active login per account (new login supersedes old
-devices after a confirm prompt; "log out everywhere" on explicit logout) + tiered
-**idle auto-logout** (admin 15 / owner·staff 30 / resident 60 min) with a 60s
-warning; local storage wiped on logout.
+**Billing** — Free / Growth / Pro via UPI + admin approval.
 
 ---
 
 ## 9. Security
 
-- **Server-only writes** (Firestore rules deny all client writes).
-- **Multi-tenant isolation** enforced in rules (owner-scoped) + service layer;
-  services re-check `ownerId` ownership on every id-addressed read/mutate (never
-  trust a client-supplied id).
-- **Layered authorization:** role gate → single-active-session → per-staff
-  `permission` → admin per-PG `feature` flag — all server-side in `withAuth`;
-  admin bypasses scoping by design.
-- **Single active session** per account (`currentSessionId` + `__pgp_sid`
-  cookie); **idle auto-logout** (tiered) with local-data wipe on logout.
-- **Portal auth:** 256-bit `crypto.randomBytes` tokens (hashed at rest),
-  constant-time 4-digit PIN check, Firestore lockout after N attempts.
-- **Data minimization:** no owner PAN or tenant Aadhaar/PAN numbers are collected
-  or stored (ID proof is an offline-sighted *type* only).
-- **Storage:** tenant evidence photos stay **private** (B2, 5-min presigned URLs);
-  PG gallery photos are **public-read** by design (discovery). Both: magic-byte +
-  SHA-256 validation, EXIF-stripped client compression, locked CORS.
-- **Public endpoints** (`/discover*`, `/reviews` GET) expose only public-safe
-  fields (name/area/city/category/rating/photos + opted-in phone+address); never
-  UPI, email, or internal data.
-- **Headers:** enforced CSP (nonce; Report-Only only in dev), HSTS,
+- **Server-only writes**; owner-scoped reads in rules. Owner-scope reads do
+  **not** include admins (admins read through the API); staff reads require the
+  owner's PG to be active.
+- **Tenant isolation** in rules + services; services re-check `ownerId` on every
+  id-addressed read/write.
+- **Resident isolation** — per-stay `residentUid` only (§4); phone never links.
+- **Layered authorization** in `withAuth`: panel/slot cookie → expected uid →
+  role → account status → single active session → staff permission → PG feature
+  → admin permission.
+- **Sessions** — logout tombstone, supersede on new login, idle logout,
+  suspension ends sessions (§4).
+- **Portal auth** — 256-bit tokens (hashed), constant-time PIN, lockout; the
+  attempt is reserved in a transaction (no parallel-guess bypass).
+- **Data minimization** — no Aadhaar/PAN numbers; ID proof is a sighted type.
+- **Storage** — private photos via 5-min presigned URLs (staff need the right
+  permission; admins need `pg.manage`); gallery photos public-read by design;
+  magic-byte + SHA-256 checks; locked B2 CORS (`docs/B2-CORS-SETUP.md`).
+- **Public endpoints** expose only public-safe fields.
+- **Headers** — CSP with nonce (Report-Only in dev/staging), HSTS,
   X-Frame-Options DENY, nosniff.
-- **Rate limiting:** Firestore-backed for sensitive/public endpoints.
-- **Admin:** custom-claim only (`scripts/bootstrapAdmin.ts`); no client secret.
-- **Logging:** PII-redacted. Both technical errors AND business/security **events**
-  go to one `system_logs` stream the admin reads (via `recordEvent`, category-tagged:
-  payment / refund / security / account / tenant / guest / discovery / quota / comms /
-  cron). So the admin sees rent confirmations, reversals, deposit refunds, portal
-  lockouts, account suspensions, guest check-in/out, join decisions, reminder
-  delivery, and nightly-backup results in one filterable place — not scattered or
-  hidden. Query: `GET /api/admin/logs?level=&category=&limit=`.
-- **Backups:** nightly AES-256-GCM encrypted export to B2 (verified on upload).
+- **Rate limiting** — Firestore-backed for sensitive/public endpoints.
+- **Logging** — PII-redacted; errors + business/security events in one
+  `system_logs` stream (admin → System Logs).
+- **Backups** — nightly AES-256-GCM encrypted export to B2 (`docs/runbook.md` §3).
 
 ---
 
 ## 10. Operations
 
-- **Cron (GitHub Actions or any scheduler, Bearer `CRON_SECRET`):** nightly
-  `metrics` (+ auto-generate next month's rent), `cleanup` (purge expired
-  tokens/lockouts/soft-deletes), `backup`.
-- **Local dev:** Firebase Emulator Suite (Auth + Firestore) + MinIO for B2;
-  `NEXT_PUBLIC_USE_EMULATORS=true`.
-- **Env:** `.env.{development,staging,production}` from the `*.example` templates;
-  validated by `lib/env.ts`.
-- **Quality gates:** `npm run typecheck` (tsc), `npm run build` (next),
-  `npm test` (vitest), `npm run test:rules` (emulator), `npm audit` (0 known vulns).
-- **Docs:** `docs/runbook.md` (incident response), `docs/data-inventory.md`
-  (DPDP data map), `docs/multi-property-plan.md` (migration design).
+- **Cron** — `.github/workflows/cron.yml`; each schedule runs only its own job:
+  metrics 00:30 IST, backup 02:00 IST, cleanup 03:00 IST; manual dispatch picks
+  one job. Needs repo secrets `APP_URL` and `CRON_SECRET`.
+- **Local dev** — Firebase emulators (Auth + Firestore, project `demo-pgpass`)
+  + dev server on **port 5000** (`npx next dev -p 5000 -H localhost`; on macOS
+  AirPlay holds `*:5000`, so bind localhost).
+- **Env** — `.env.{development,staging,production}` from the `*.example`
+  templates; validated by `lib/env.ts`. Admin host: `ADMIN_HOST` (comma list
+  allowed; Vercel deployment/branch URLs of the admin deployment match too).
+- **Deploy** — `firebase deploy --only firestore:rules,firestore:indexes` with
+  every release that touches rules/indexes; checklist in `docs/runbook.md` §4.
+- **Quality gates** — `npm run typecheck`, `npm run lint`, `npm test`,
+  `npm run test:rules`, `npm run test:e2e` (local stack), `npm run build`.
 
 ---
 
@@ -492,11 +487,15 @@ warning; local storage wiped on logout.
 - New mutation? Add a **service method** + an **API route** in the wrapper chain.
   Never write to Firestore from the browser.
 - New collection/field queried by more than `ownerId` equality? Add a
-  **composite index** to `firestore.indexes.json` and a **rule** to
-  `firestore.rules`.
-- Money in **paise** (integers). Dates: store `YYYY-MM-DD`; display DD/MM/YYYY
-  (`formatDateIN`). Rent period: `YYYY-MM` (`getCurrentPeriod`).
-- Heavy client libs (`jspdf`, `qrcode`) must be **dynamically imported** at point
-  of use.
-- Keep user-facing errors human and actionable; never leak infra details.
-- After changes, run typecheck + build + tests before considering it done.
+  **composite index** and a **rule**; classify the collection in
+  `tests/rules/collections.ts` (the suite fails otherwise) and in the backup
+  lists (`lib/server/backup/format.ts`).
+- New owner page? Add it to `PROTECTED_PREFIXES` in `proxy.ts`, to the
+  OwnerShell nav, and its rule to `STAFF_PAGE_ACCESS` (a unit test enforces it).
+- Overlays (sheets, drawers, dialogs) lock page scroll with
+  `lockPageScroll()` (`lib/client/scrollLock.ts`) — never set `body.style` directly.
+- Never link a resident to data by phone; use `residentUid`.
+- Money in **paise**. Dates `YYYY-MM-DD`, shown DD/MM/YYYY. Period `YYYY-MM`.
+- Heavy client libs must be **dynamically imported**.
+- User-facing errors are human and actionable; never leak infra details.
+- After changes: typecheck + lint + tests + build. Log bugs in `docs/ISSUES.md`.

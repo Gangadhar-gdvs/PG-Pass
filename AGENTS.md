@@ -20,6 +20,7 @@ on free tiers. Read this file first; it is the project baseline.
   `docs/product-blueprint.md` (principles, scope, test matrix). The blueprint is
   **principles only** — it does NOT override this stack with its Cloudflare/D1/Vite prescription.
 - **Open issue log:** `docs/ISSUES.md` — check it before starting; log every new bug you find.
+- **Docs index:** `docs/README.md` — which doc covers what; update the matching doc with every behaviour change.
 
 ---
 

@@ -118,7 +118,11 @@ export function proxy(request: NextRequest) {
     ) {
       const url = request.nextUrl.clone();
       url.pathname = pathname === '/' ? '/admin' : `/admin${pathname}`;
-      return withSecurity(request, NextResponse.rewrite(url));
+      // Tag the request so server-rendered pages (the 404 page) know they're on
+      // the admin host — the URL there shows `/x`, not `/admin/x`.
+      const tagged = new Headers(request.headers);
+      tagged.set('x-pgpass-admin-host', '1');
+      return withSecurity(request, NextResponse.rewrite(url, { request: { headers: tagged } }));
     }
   } else if (ADMIN_HOST !== '' && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
     // Admin host IS configured but this request is on the MAIN host — the admin

@@ -871,6 +871,102 @@ audit doc; summary here so nothing is left silently open.
   85dvh with its own `overscroll-contain` scroll area; Escape closes it. Verified in Chrome at 375px: page stays
   put while the menu scrolls; position restored on close. Gates: tsc 0 · lint 0 · 317 unit · 51 E2E.
 
+## Admin login flash, admin layout parity, Inspect sheet, navigation audit (4 Dec 2026)
+- 🟢 **Correct admin login showed "Not an admin account" first.** The auth listener stored the user before the
+  admin-claim check (a network round-trip) finished, so the gate rendered "signed in but not admin". Now a
+  `claimChecking` state shows "Checking admin credentials…" until verified (`AdminShell.tsx`).
+- 🟢 **Admin dashboard tiles were full-width rows** → same `StatTile` 2-per-row grid as the owner Home.
+- 🟢 **Admin phone nav differed from the owner panel** (Dashboard as the centre button, own "More" sheet) → the
+  shared `BottomTabBar`: Dashboard first tab · (+) Quick Actions · More = the same Menu sheet (badges, sign-out
+  footer). `AdminBottomNav.tsx` removed. Shared bar gained `exact` (panel-root tabs) + `badge`.
+- 🟢 **System Logs → Inspect hid the bottom tabs / awkward scroll.** Phone drawers now end above the bottom bar
+  (`--bottom-nav-h` published by `BottomTabBar`); log details use one scroll (no nested boxes).
+- 🟢 **Pages opened mid-way after choosing a menu item.** The scroll lock restored the previous page's offset
+  after navigation; it now restores only on the same page (`lib/client/scrollLock.ts`).
+- 🟢 **Navigation audit (every link in all panels):** Home "This Month" → this month's paid beds (was Analytics);
+  Overview rows (collected / due / vacant / to verify) + occupancy chip → filtered Rooms & Beds; bed-chip preview
+  scrolls into view; "+N more floors" is a link; overdue rows open the resident's bed; Residents rows + bed chips
+  open their bed; Profile tiles only link to pages the account can open; resident notifications (rent, maintenance,
+  notices, messages) open the resident's stay instead of the notifications page itself; join-request
+  notifications open that exact request (`?id=`); all owner pages are in the proxy's protected list (sign-in returns
+  to the page); admin Total Beds / Loaded Volume no longer point at the PG directory; upgrade requests link to the
+  PG; admin error page stays in the console; 404 page is admin-host aware; public logo/"Back to Home" use `/?home`
+  (plain `/` sent returning visitors to login). Resident "Pay Rent & Bills" renamed "Rent & Bills" (payment
+  happens on the pass link).
+- ⚪ Not verified: web push `fcmOptions.link` is relative (e.g. `/billing`); FCM documents an HTTPS URL — test one
+  real push before relying on push deep links. No owner-side resident detail page or in-app resident payment
+  exists yet (product decisions).
+
+## Docs review — stale / missing docs (4 Dec 2026)
+
+Checked every doc against the code (routes, services, pages, rules, cron, env).
+
+- 🟢 `architecture-spec.md` rewritten where stale: it still said residents link to stays **by phone**,
+  join requests pre-filled Add-Tenant, sessions were single-cookie, and it missed dozens of API routes
+  (join requests, resident link/export, notifications, push, notices, tasks, visitors, reports,
+  admin residents/admins/me, Gmail, avatar, summary), ~16 services, the admin pages, Rooms & Beds,
+  Join Requests, `cancelled` rent status, `residentUid`, `notifications`/`push_tokens`/`admin_users`,
+  admin permissions, panel slots + expected-uid guard + logout tombstone, rules changes, per-job
+  cron, 365-day retention and the port-5000 dev server.
+- 🟢 `README.md`: features table (join flow, link a stay, admin pages), auth providers (no phone
+  auth), dev command on port 5000, `test:rules` gate, structure, docs links.
+- 🟢 `data-inventory.md`: added linked resident account (`residentUid`), resident account, join
+  requests + chat, in-app notifications, push tokens, tenant email; corrected tenant retention
+  (365 days after deletion) and cancelled bills.
+- 🟢 `PUSH-NOTIFICATIONS.md`: the "add a trigger" advice pointed to the removed `uidForPhone`
+  (the P0-1 vulnerability pattern) → `uidForTenant(tenant)`; trigger table now lists all four push
+  triggers + in-app-only join events; `fcmOptions.link` caveat.
+- 🟢 `design-system.md` §5: one bottom-bar shape for all panels (per-panel tab table), More menu
+  sheet, `exact`/`badge`, `--bottom-nav-h`, `lockPageScroll`, "every arrow navigates" rule.
+- 🟢 `runbook.md`: new §4 deploy checklist (rules/indexes, env, `ADMIN_HOST`, B2 CORS, cron
+  secrets, smoke test, one-time notes for this release) and §5 support playbook.
+- 🟢 `B2-CORS-SETUP.md` + `infra/b2-cors.dev.json`: dev origin `localhost:5000` added (kept `:3000`).
+- 🟢 Status notes on `New_issues.md` (all resolved), `multi-property-plan.md` (shipped),
+  `EXPLORATION-FINDINGS.md` (historical); `AUDIT-2026-12-01.md` points to the later rounds and
+  now says rules **must** be deployed.
+- 🟢 Added `docs/README.md` (docs index); `AGENTS.md` links to it. `types/index.ts` comment on
+  `Tenant.residentUid` now mentions the pass link.
+
+## Privacy Policy & Terms review (4 Dec 2026)
+
+`app/privacy/page.tsx` and `app/terms/page.tsx` were last written on 23 Nov and missed most of what
+shipped since; two statements were false.
+
+- 🟢 **False promise fixed — retention:** privacy said soft-deleted residents are purged after the
+  7-day undo. Real behaviour: 7-day undo, permanent purge 365 days after deletion
+  (`RETENTION_TENANT_DAYS`).
+- 🟡 **False promise removed — photos:** privacy (and `data-inventory.md`) said move-in/out photos are
+  deleted 90 days after checkout. Nothing does this: `PHOTO_RETENTION_DAYS` is unused and
+  `photosService.deletePhoto` has no caller, so private photos/payment screenshots are kept
+  indefinitely (even after the tenant doc is purged). The policy now says "kept with the stay record,
+  deleted on a verified erasure request". **Owner decision:** add a cleanup step that deletes private
+  photos N days after move-out (hard delete of dispute evidence — needs sign-off), then restore the
+  promise.
+- 🟢 Privacy rewritten to cover: owner vs PG-Pass roles; resident app accounts (phone is contact
+  only); per-stay linking (owner confirm or pass + PIN, never phone); join requests + chat; reviews
+  (public with name) and staff ratings; in-app + push notifications and push tokens; owner support
+  chat; Gmail/email/SMS providers (only when a PG sets them up); hashed IP for rate limiting;
+  PII-redacted logs; essential cookies only (panel session cookies, visited marker, 10-min Gmail
+  OAuth cookie) and local storage cleared on logout; who sees what (owner, permitted staff, admins
+  with logged role-limited access, public listing fields); security (hashed pass links, PIN lockout,
+  one active device, idle sign-out 15/30/60, expiring photo links, encrypted backups); full
+  retention list (backups 30 d, logs 90 d, expired passes 30 d, cancelled bills kept); DPDP rights
+  incl. nomination and the Data Protection Board; under-18 guardian consent.
+- 🟢 Terms rewritten to cover: PG-Pass is not a party to the stay; unverified payments until owner
+  confirms; accounts (one active device, owners responsible for staff, staff email must be new);
+  join requests (no reservation, accept = chat, stay only on confirmed room, withdraw, max 5 open);
+  linking only your own stay; owner duties (accurate records, tell residents, no ID uploads, public
+  listing fields); reviews (verified stays only, public, may be hidden); plan limits (Free
+  20 beds / 40 photos / 0 staff; Growth/Pro; UPI + manual verification); notifications/reminders;
+  suspension (owner suspension suspends staff); availability; changes. Removed the wrong
+  "12-digit UTR" wording (the form accepts 6+).
+- 🟢 Made "Download my data" match the policy: `residentsService.exportMyData` now also returns the
+  resident's join requests (with chat), PG reviews, staff ratings and notifications — own records
+  only (test in `tests/unit/joinRequests.test.ts`).
+- ⚪ Not verified from code (project config): Firestore location `asia-south1` stated in the policy —
+  confirm in the Firebase console. Not added (legal choices for the owner): a liability cap and a
+  minimum age for resident accounts.
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a

@@ -91,7 +91,7 @@ export default function LandingPage() {
         <div className={`relative ${LANDING_CONTAINER}`}>
           <div className="relative z-50 flex items-center justify-between gap-4">
             <Link
-              href="/"
+              href="#top"
               aria-label="PGPass home"
               className={`inline-flex items-center py-2 transition-all duration-200 press ${
                 headerScrolled

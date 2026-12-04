@@ -1,5 +1,8 @@
 # PGPass — Full Exploration Findings (27 Nov 2026)
 
+> **Historical.** Superseded by the 1 Dec 2026 audit (`docs/AUDIT-2026-12-01.md`) and the
+> later rounds logged in `docs/ISSUES.md`. Test counts below are from 27 Nov.
+
 Direct exploration (no sub-agents) of every role, module, panel, workflow, and
 UI/responsive surface, plus a dedicated sweep for the **"forever loading instead
 of a proper error/screen"** class of bug.

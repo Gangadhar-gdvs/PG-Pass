@@ -44,9 +44,35 @@ account — sends go through the Admin SDK (`firebase-admin/messaging`).
 
 ## Triggers wired so far
 
-- **Rent marked paid** → resident gets "Rent payment confirmed" (fires from
-  `rentService.confirmRent` and from `recordPartialPayment` once fully paid).
+Every push below is paired with an in-app notification (`notifications`
+collection, shown in the bell and on the Notifications page), so residents who
+never enable push still see it.
 
-To add more, resolve the target uid and call `pushService.sendToUser(...)` in a
-`try/catch` after the state change commits. For residents, use
-`residentsService.uidForPhone(phone)` to map a tenant phone → auth uid.
+| Event | Recipient | Opens |
+|---|---|---|
+| Rent marked paid (`rentService.confirmRent`, or a partial payment that clears the bill) | Resident linked to the stay | `/resident/tenancy/<tenantId>` |
+| Maintenance ticket updated | Resident linked to the stay | `/resident/tenancy/<tenantId>` |
+| Notice published (`noticesService`) and owner-composed message (`/api/notifications/compose`) | Residents linked to the targeted stays | `/resident/tenancy/<tenantId>` |
+| Plan upgrade approved (`subscriptionsService`) | Owner | `/billing` |
+
+Join-request events (new request, accepted, declined, room confirmed, new chat
+message, withdrawn) are **in-app only** for now; they deep-link to
+`/requests?id=<id>` (owner) and `/resident/requests?id=<id>` (resident).
+
+## Adding a trigger
+
+Resolve the target uid and call `pushService.sendToUser(...)` in a `try/catch`
+after the state change commits (it never throws, but keep the commit first).
+For residents use `residentsService.uidForTenant(tenant)` (pass the tenant
+doc) — it returns the account linked to that stay (`tenants.residentUid`) or
+`null`. **Never map a
+phone number to an account**; the old `uidForPhone` helper was removed in the
+2 Dec 2026 security fix because anyone could register with someone else's
+number.
+
+## Known caveat
+
+`fcmOptions.link` is sent as the relative app path (e.g. `/billing`). Browsers
+may resolve it against the service worker's origin, but FCM documents an HTTPS
+URL here and this has not been tested on a real device yet (open item in
+`docs/ISSUES.md`).

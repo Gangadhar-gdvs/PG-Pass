@@ -171,3 +171,65 @@ money totals) dominate the RTO.
 > required before a real-resident pilot**: a real B2 upload/download of the nightly
 > objects, a real (non-emulator) Firestore + Auth target with its quotas and
 > latency, and one password-hash import with the real project's hash parameters.
+
+---
+
+## 4. Deploy checklist
+
+Run on staging first, then production. Nothing here is automatic.
+
+1. **Gates green locally:** `npm run typecheck`, `npm run lint`, `npm test`,
+   `npm run test:rules`, `npm run build`; `npm run test:e2e` against the local
+   emulator stack (README → Testing).
+2. **Firestore rules + indexes** — deploy them with the app whenever
+   `firestore.rules` or `firestore.indexes.json` changed:
+   `firebase deploy --only firestore:rules,firestore:indexes --project <id>`.
+   Wait for new indexes to finish building (Console → Firestore → Indexes)
+   before sending traffic to code that needs them.
+3. **Env vars** (hosting dashboard) — compare against `.env.production.example`.
+   Required: Firebase public config, service account, `B2_*`, `CRON_SECRET`
+   (in production the cron routes refuse the placeholder default), `BACKUP_ENCRYPTION_KEY` (64 hex).
+   Optional: push (`NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`,
+   `NEXT_PUBLIC_FIREBASE_VAPID_KEY`), Gmail (`GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, `SECRETS_ENCRYPTION_KEY`), `RESEND_API_KEY`, `SMS_*`.
+4. **Admin deployment** — set `ADMIN_HOST` **only** on the admin project
+   (comma list allowed). Its Vercel deployment/branch URLs open the admin console
+   too; `/admin` on the main host redirects to the admin host. Leave it unset for
+   a single-host setup (admin at `/admin`).
+5. **B2 CORS** — the upload bucket must allow `PUT` from every app origin
+   (`docs/B2-CORS-SETUP.md`), or photo/avatar uploads fail.
+6. **Cron** — GitHub repo secrets `APP_URL` and `CRON_SECRET` must match the
+   deployment. After deploy, run each job once from Actions → *Scheduled
+   Maintenance & Backups* → Run workflow (metrics, backup, cleanup) and check
+   Admin → System Logs (category `cron`).
+7. **Smoke test** (phone width): owner login → Home tiles open their pages →
+   Rooms & Beds → mark a bill paid; resident login → Discover → request to join;
+   owner Join Requests → accept → chat → confirm room; resident sees the stay on
+   Home; admin login (no error flash) → PGs, Residents, System Logs → Inspect.
+
+### One-time notes for the 1–4 Dec 2026 release
+
+- **Residents must link existing stays once.** Stays are now linked to a
+  resident account only by join-request confirm or by the stay's pass + PIN —
+  never by phone (security fix P0-1). After this release, existing resident-app
+  users see "Link your PG stay" on Home; owners can re-share pass links from
+  Residents. New stays created from a join request link automatically.
+- **Rules changed** (admins no longer read owner-scoped collections directly;
+  staff reads need an active PG) → deploy rules with this release.
+- **No new composite index** is required by this release (`join_requests`
+  `ownerId + status + createdAt` already exists).
+
+---
+
+## 5. Support playbook (common owner / resident questions)
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| Resident: "My PG doesn't show on Home" | The stay isn't linked to their account | Owner re-shares the pass link from Residents; resident taps **Link your PG stay** on Home and enters the link + PIN (last 4 digits of the phone on the stay). Or the owner confirms a room from the resident's join request. |
+| Resident: "Link failed — already linked" | The stay is linked to another account | Check with the owner which account the resident used; admin can look the resident up in Admin → Residents. Never re-link by phone. |
+| Resident can't find a PG in Discover | PG not listed | Owner turns on **Settings → Public Listing**; admin checks the PG's **Discovery** feature flag in Admin → PGs → the PG. |
+| Owner accepted a request but no bed is assigned | By design | Accept only opens the chat. The owner taps **Confirm room** in Join Requests once both agree. |
+| Photo upload: "blocked by storage" | B2 CORS | Apply `docs/B2-CORS-SETUP.md`. |
+| A tab reloads by itself after signing in elsewhere | Expected-uid guard (another account took that browser slot) | Normal; the tab shows the account now signed in. Use the account switcher for several accounts. |
+| Admin sees "not an admin account" | Signed in with a non-admin account, or the admin is suspended | Check Admin → Admins (super admin); bootstrap the first admin with `scripts/bootstrapAdmin.ts`. |
+| Bills of a moved-out resident show "Cancelled" | By design | Bills after move-out/delete are cancelled, not deleted; restoring the resident re-opens them. |

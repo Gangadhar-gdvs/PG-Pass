@@ -200,9 +200,32 @@ states; `shield-orbit` for security/privacy; `bell-cta` for reminders/CTA.
   bar (they scroll away); from `sm` up they sit inside it. Optional `back={{ href, label }}`.
 - Shell `<main>` uses `overflow-x-clip`, **never** `overflow-x-hidden` (that makes it a scroll
   container and silently breaks sticky headers).
-- **Bottom tab bar:** solid white, fills to the screen edge (`viewportFit: 'cover'` + safe-area
-  padding), labelled icons with a violet underline marker, and a 56px gradient centre button that
-  stays inside the bar. Content pads `pb-[calc(6rem+env(safe-area-inset-bottom))]`.
+- **Bottom tab bar** (`components/ui/bottom-tab-bar.tsx`, shared by all three panels): solid
+  white, fills to the screen edge (`viewportFit: 'cover'` + safe-area padding), labelled icons with
+  a violet underline marker, and a 56px gradient centre button that stays inside the bar. Content
+  pads `pb-[calc(6rem+env(safe-area-inset-bottom))]`. Same shape everywhere — **first tab is the
+  panel's home, the centre button is always Quick Actions (or the main action), the last tab is
+  More**:
+  | Panel | Tabs |
+  |---|---|
+  | Owner | Home · Beds · (+ Quick Actions) · Residents · More |
+  | Resident | Home · Discover · (Find a PG) · Requests · Alerts |
+  | Admin | Dashboard · PGs · (+ Quick Actions) · Residents · More |
+- **More** opens the "Menu" sheet with every destination (grid of 3D tiles + a footer for account
+  actions). The sheet scrolls inside itself (`max-h-[85dvh]`, `overscroll-contain`); the page
+  behind never scrolls.
+- `TabItem` options: `exact` (active only on that exact path — use for a home tab whose path is a
+  prefix of others, e.g. admin `/admin`), `badge` (count bubble, e.g. the admin's pending upgrades or unread support).
+- The bar publishes its height as the CSS var `--bottom-nav-h`; drawers end above it on phones
+  (`bottom-[var(--bottom-nav-h,0px)] md:bottom-0`) so the tabs stay visible and tappable.
+- **Overlays lock the page** with `lockPageScroll()` (`lib/client/scrollLock.ts`): counted
+  (nested drawer/dialog keeps the lock), iOS-safe (`position: fixed`), and restores the scroll
+  position only when closing on the same page — a link inside a menu opens the next page at the top.
+  Never set `document.body.style.overflow` directly.
+- **Every tile, chip and arrow navigates.** A stat tile with an arrow must have an `href` to the
+  page that shows those items (with a filter query if needed, e.g. `/beds?status=pending`); a tile
+  with nothing to open has no arrow. Pages that are deep-link targets read their query
+  (`?id=`, `?bed=`, `?status=`, `?q=`) inside a `<Suspense>` boundary (`useSearchParams`).
 - **Desktop (md+):** floating glass sidebar; its identity block links to `/profile`.
 - **Staff menus** are filtered by permission via `canAccessPage()` (`lib/constants/navAccess.ts`). When adding an
   owner page, add its rule to `STAFF_PAGE_ACCESS` (a unit test enforces this).

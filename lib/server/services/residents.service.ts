@@ -240,11 +240,56 @@ export class ResidentsService {
       })
     );
 
+    // Everything else this account created: join requests (+ their chat),
+    // reviews, staff ratings and in-app notifications. Each query is a single
+    // equality on the caller's own uid (no composite index needed).
+    const iso = (v: unknown) =>
+      v && typeof (v as Timestamp).toDate === 'function' ? (v as Timestamp).toDate().toISOString() : null;
+    const [joinSnap, reviewSnap, ratingSnap, notifSnap] = await Promise.all([
+      adminDb.collection('join_requests').where('residentId', '==', uid).limit(100).get(),
+      adminDb.collection('pg_reviews').where('reviewerUid', '==', uid).limit(100).get(),
+      adminDb.collection('staff_ratings').where('reviewerUid', '==', uid).limit(100).get(),
+      adminDb.collection('notifications').where('recipientUid', '==', uid).limit(200).get(),
+    ]);
+    const joinRequests = await Promise.all(
+      joinSnap.docs.map(async (d) => {
+        const r = d.data();
+        const msgs = await d.ref.collection('messages').limit(500).get();
+        return {
+          propertyId: r.propertyId,
+          status: r.status === 'approved' ? 'completed' : r.status,
+          nameGiven: r.residentName,
+          phoneGiven: r.residentPhone,
+          message: r.message || '',
+          preferredSharing: r.preferredSharing || null,
+          preferredMoveIn: r.preferredMoveIn || null,
+          declineReason: r.declineReason || null,
+          createdAt: iso(r.createdAt),
+          messages: msgs.docs
+            .map((m) => ({ from: m.data().from, text: m.data().text, at: iso(m.data().createdAt) }))
+            .sort((a, b) => String(a.at).localeCompare(String(b.at))),
+        };
+      })
+    );
+
     return {
       exportedAt: new Date().toISOString(),
       note: 'Your PGPass personal data (DPDP data-access request). Portal tokens and other residents’ data are never included.',
       profile: { name: resident.name, phone: resident.phone, email: resident.email },
       tenancies: tenancyExports,
+      joinRequests,
+      reviews: reviewSnap.docs.map((d) => {
+        const x = d.data();
+        return { propertyId: x.propertyId, rating: x.rating, text: x.text, hidden: !!x.hidden, updatedAt: iso(x.updatedAt) };
+      }),
+      staffRatings: ratingSnap.docs.map((d) => {
+        const x = d.data();
+        return { rating: x.rating, note: x.note || '', updatedAt: iso(x.updatedAt) };
+      }),
+      notifications: notifSnap.docs.map((d) => {
+        const x = d.data();
+        return { title: x.title, body: x.body, read: !!x.read, createdAt: iso(x.createdAt) };
+      }),
     };
   }
 
