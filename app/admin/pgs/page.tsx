@@ -184,7 +184,7 @@ function PgDirectory() {
               className="py-8"
             />
           ) : (
-            <ul className="grid gap-1 lg:grid-cols-2 lg:gap-x-3">
+            <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2 lg:gap-x-3">
               {visible.map((pg) => (
                 <li key={pg.owner.id}>
                   <PgRow pg={pg} now={now} />

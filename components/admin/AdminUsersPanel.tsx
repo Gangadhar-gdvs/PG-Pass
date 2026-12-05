@@ -183,7 +183,7 @@ export function AdminUsersPanel() {
   };
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
       {/* Add admin */}
       <SectionCard title="Add an admin" icon="user-add" className="lg:sticky lg:top-36">
         <p className="-mt-1 mb-4 text-[12.5px] font-medium leading-relaxed text-muted">

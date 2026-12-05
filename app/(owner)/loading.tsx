@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/ui/skeleton';
-import { StatGridSkeleton, ListSkeleton } from '@/components/ui/skeletons';
+import { PageLoadingSkeleton } from '@/components/ui/page-loading';
 
 /**
  * Route-level loading UI for the whole owner area.
@@ -19,19 +18,5 @@ import { StatGridSkeleton, ListSkeleton } from '@/components/ui/skeletons';
  * frosted bar) plus body.
  */
 export default function OwnerAreaLoading() {
-  return (
-    <div className="space-y-5" aria-busy="true">
-      <span className="sr-only">Loading…</span>
-      {/* Plain page heading (mirrors the in-content PageHeader shape) */}
-      <div className="flex items-center gap-3">
-        <Skeleton className="h-11 w-11 rounded-2xl sm:h-12 sm:w-12" />
-        <div className="min-w-0 flex-1 space-y-2">
-          <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-3 w-56 rounded-full" />
-        </div>
-      </div>
-      <StatGridSkeleton count={4} />
-      <ListSkeleton rows={4} />
-    </div>
-  );
+  return <PageLoadingSkeleton />;
 }

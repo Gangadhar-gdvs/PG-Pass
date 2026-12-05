@@ -85,7 +85,7 @@ export function AdminSupportPanel() {
   };
 
   return (
-    <div className="grid h-[calc(100dvh-16.5rem)] min-h-[440px] w-full gap-4 md:h-[calc(100dvh-15rem)] md:min-h-[540px] md:grid-cols-[320px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 h-[calc(100dvh-16.5rem)] min-h-[440px] w-full gap-4 md:h-[calc(100dvh-15rem)] md:min-h-[540px] md:grid-cols-[320px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)]">
       {/* Thread list — one row per owner, kept separate */}
       <aside className={`app-card min-h-0 flex-col p-3 sm:p-4 ${selected ? 'hidden md:flex' : 'flex'}`}>
         <SectionHeader

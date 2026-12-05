@@ -186,7 +186,7 @@ export default function LandingPage() {
       <main>
         {/* ===================== HERO ===================== */}
         <section className={`relative ${LANDING_CONTAINER} pt-3 sm:pt-4 md:pt-3`}>
-          <div className="relative grid items-center gap-4 md:gap-2 md:grid-cols-[1.05fr_0.95fr]">
+          <div className="relative grid grid-cols-1 items-center gap-4 md:gap-2 md:grid-cols-[1.05fr_0.95fr]">
             <div className="relative z-10 max-w-[56%] min-[480px]:max-w-[60%] md:max-w-none">
               <span className="hidden md:inline-flex items-center gap-2 rounded-full bg-white/85 px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-[0_8px_18px_-12px_rgba(70,40,160,0.4)]">
                 <Icon3D name="bolt" size={16} />
@@ -283,7 +283,7 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div className="mt-8 grid gap-4 md:grid-cols-2">
+          <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* FOR OWNERS */}
             <div className="app-card relative overflow-hidden rounded-[28px] p-6 sm:p-7">
               <IconBubble icon="building" tint="violet" size={52} />
@@ -374,7 +374,7 @@ export default function LandingPage() {
         {/* ===================== WHY CHOOSE ===================== */}
         <section className={`${LANDING_CONTAINER} pt-5 sm:pt-8`}>
           <div className="relative overflow-hidden rounded-[30px] bg-[linear-gradient(120deg,#F4EEFF_0%,#E5D7FE_100%)] p-5 sm:p-8 lg:p-10 shadow-[var(--shadow-glass)]">
-            <div className="grid items-center gap-4 md:grid-cols-[1.1fr_1fr]">
+            <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-[1.1fr_1fr]">
               <div className="relative z-10 max-w-[62%] md:max-w-none">
                 <span className="chip !bg-white/70">Why Choose PGPass?</span>
                 <h2 className="mt-3 text-[24px] sm:text-[34px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink">

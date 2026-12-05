@@ -107,6 +107,18 @@ shells cap content at `max-w-[1600px]` (owner, admin, resident, pass portal) and
 Status cards (load error, no access, not found) fill the width with their content centred. Only
 sign-in forms (owner/resident/admin login, the pass PIN screen) stay compact by design.
 
+**Grids must shrink on phones.** A `grid` that only sets columns for bigger screens
+(`lg:grid-cols-2`) gets an `auto` column on phones that grows to its longest line — cards then run off
+the screen. Always give the phone layout an explicit column: `grid grid-cols-1 lg:grid-cols-2`
+(`grid-cols-1` = `minmax(0,1fr)`, so `truncate` works inside). The tour's phone pass fails any page
+wider than the screen.
+
+**Tapping a tab / menu link shows the next page's loading state at once.** Tab bar, sidebars and
+the page area share one state (`lib/client/navPending.ts`): the tapped item lights up and the page
+area (`NavPendingContent` in every shell) shows `PageLoadingSkeleton` until the new route takes over,
+so the screen never shows the old page under the new tab. Each panel also has a `loading.tsx`.
+New nav links use `onClick={navClick(href, pathname)}`.
+
 ## 4. Components — how to build pages
 
 ### Page anatomy (every internal page)

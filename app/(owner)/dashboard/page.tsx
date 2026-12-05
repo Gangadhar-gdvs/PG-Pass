@@ -44,7 +44,7 @@ function OwnerHomeSkeleton() {
       <span className="sr-only">Loading your dashboard…</span>
       <Skeleton className="h-44 w-full rounded-3xl" />
       <StatGridSkeleton count={4} />
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <PanelSkeleton height="h-60" />
         <PanelSkeleton height="h-60" />
       </div>
@@ -495,7 +495,7 @@ export default function OwnerDashboardPage() {
       )}
 
       {/* Overview (occupancy donut + this month's collection) beside Quick Actions */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <StatsBar
           beds={beds}
           rentRecords={rentRecords}

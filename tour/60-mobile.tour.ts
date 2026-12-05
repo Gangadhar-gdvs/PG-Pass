@@ -9,7 +9,26 @@ import { AUTH, type Health, checkpoint, prepare, record, tap, waitForPage } from
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: false });
 
 async function pageIsFree(page: Page) {
-  return page.evaluate(() => ({ locked: document.body.style.position === 'fixed', y: Math.round(window.scrollY) }));
+  return page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    // Widest card/row sticking out past the right edge (the page scrolls sideways).
+    let culprit = '';
+    if (document.documentElement.scrollWidth > vw + 1) {
+      for (const el of Array.from(document.querySelectorAll('main *'))) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > vw + 1 && !(el.parentElement && el.parentElement.getBoundingClientRect().right > vw + 1)) {
+          culprit = `${el.tagName.toLowerCase()} "${((el as HTMLElement).innerText || '').slice(0, 30).replace(/\n/g, ' ')}"`;
+          break;
+        }
+      }
+    }
+    return {
+      locked: document.body.style.position === 'fixed',
+      y: Math.round(window.scrollY),
+      overflow: document.documentElement.scrollWidth > vw + 1 ? document.documentElement.scrollWidth - vw : 0,
+      culprit,
+    };
+  });
 }
 
 async function checkAfterNav(
@@ -22,6 +41,18 @@ async function checkAfterNav(
 ) {
   await checkpoint(page, health, { role, kind: 'menu', name, from, info });
   const s = await pageIsFree(page);
+  if (s.overflow > 0) {
+    record({
+      role,
+      kind: 'menu',
+      name: `${name} — fits the phone screen`,
+      from,
+      to: new URL(page.url()).pathname,
+      status: 'fail',
+      issues: [`page is ${s.overflow}px wider than the screen (scrolls sideways)${s.culprit ? ` — ${s.culprit}` : ''}`],
+      ms: 0,
+    });
+  }
   if (s.locked || s.y > 4) {
     record({
       role,

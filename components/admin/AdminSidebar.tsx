@@ -2,6 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { isNavStillPending, navClick, useNavPending } from '@/lib/client/navPending';
 import { LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/brand/Logo';
 import { Icon3D } from '@/components/brand/Icon3D';
@@ -28,6 +30,9 @@ export function AdminSidebar({
   collapsed: boolean;
   onToggleCollapse: () => void;
 }) {
+  const pathname = usePathname();
+  const navPending = useNavPending();
+  const pendingPath = isNavStillPending(navPending, pathname) ? navPending.path : null;
   return (
     <aside
       className={`hidden md:flex sticky top-0 h-screen shrink-0 transition-[width] duration-200 ease-out ${
@@ -62,12 +67,15 @@ export function AdminSidebar({
             aria-label="Admin navigation"
           >
             {items.map((item) => {
-              const isActive = item.id === active;
+              const href = adminHref(item.path);
+              // A tapped item lights up at once (same state the page area uses).
+              const isActive = pendingPath ? href.split('?')[0] === pendingPath : item.id === active;
               const Icon = item.icon;
               return (
                 <Link
                   key={item.id}
-                  href={adminHref(item.path)}
+                  href={href}
+                  onClick={navClick(href, pathname)}
                   aria-current={isActive ? 'page' : undefined}
                   title={collapsed ? item.label : undefined}
                   className={`group relative flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-left text-[13.5px] font-bold transition-colors press ${

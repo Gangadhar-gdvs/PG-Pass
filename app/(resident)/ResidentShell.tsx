@@ -23,6 +23,7 @@ import { GlobalHeader } from '@/components/layout/GlobalHeader';
 import { PageHeaderProvider } from '@/components/layout/PageHeaderContext';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Home, Search, LogOut, Compass, Inbox, Bell } from 'lucide-react';
+import { NavPendingContent } from '@/components/ui/nav-pending-content';
 
 export function ResidentShell({
   slot = 0,
@@ -95,7 +96,9 @@ export function ResidentShell({
 
         {/* overflow-x-CLIP keeps sticky page headers working (hidden would not). */}
         <main className="flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 max-w-[1600px] mx-auto w-full">
-          <div className="animate-fade-up">{children}</div>
+          <div className="animate-fade-up">
+            <NavPendingContent>{children}</NavPendingContent>
+          </div>
         </main>
       </PageHeaderProvider>
 

@@ -1038,6 +1038,26 @@ Phase 1 fixed every open item already in the docs; Phase 2 audited every flow mo
 - Checked visually at 1366px and 390px; functional recheck: typecheck/lint 0, unit 352/352, tour
   280/280, e2e 51/51, build ✓. Rules documented in `docs/design-system.md` §3.
 
+## Phone overflow + "tab changes but old page stays" (6 Dec 2026)
+
+- 🟢 **Admin dashboard "Recent PGs" and "Platform Queue" ran off the screen on phones** (423px wide on a
+  390px screen). Their grid had columns only for `lg`, so on phones the single `auto` column grew to the
+  longest line ("Lakshmi Narayanan · 5/10 beds occupied") instead of truncating. Added `grid-cols-1` to
+  that grid and to the 9 other grids with the same pattern (landing, owner Home ×2, profile, PG
+  directory, admins, analytics card, owner support). A scan of every page in all three panels at 390
+  and 360px found two more — Admin → Owner Support (620px) and PG Directory at 360px — both fixed by
+  the same change; now none overflow. The tour's phone pass now fails any page wider than the screen.
+- 🟢 **Tapping a tab highlighted it but the old page stayed** (owner, resident, admin). The tab bar lit
+  the tapped tab at once (by design) but the App Router keeps the previous page until the next route
+  arrives — its `loading.tsx` is only instant once prefetched, often not yet on a phone / cold server —
+  and the highlight reset after 2.5 s, jumping back to the old tab on slow networks. Now the tab bar,
+  both desktop sidebars and the page area share one state (`lib/client/navPending.ts`): the tapped
+  item lights up and the content switches to the loading skeleton at once (`NavPendingContent` in every
+  shell) until the new URL takes over; 10 s safety reset if a navigation never lands. Added
+  `loading.tsx` for the resident and admin areas (owner had one). Measured with 600 ms network delay:
+  old page gone in 30–110 ms (was 600–1100 ms), every tab settles on the right page.
+- Recheck: typecheck/lint 0, unit 352/352, tour 280/280 (+ phone overflow checks), e2e 51/51, build ✓.
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a

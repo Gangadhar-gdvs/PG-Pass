@@ -91,7 +91,7 @@ export function AdminAnalyticsCard({
       className="h-full flex flex-col justify-between"
       action={<span className="chip shrink-0">This month</span>}
     >
-      <div className="grid items-center gap-5 sm:grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[1.05fr_1fr]">
+      <div className="grid grid-cols-1 items-center gap-5 sm:grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[1.05fr_1fr]">
         {/* Left zone: Donut + occupied/vacant breakdown */}
         <div className="flex flex-col items-center gap-4 sm:flex-row">
           <div className="shrink-0">

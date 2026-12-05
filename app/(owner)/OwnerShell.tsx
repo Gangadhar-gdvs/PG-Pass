@@ -4,6 +4,8 @@ import React from 'react';
 import { useOwnerAvatarUrl } from '@/lib/client/ownerAvatar';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { isNavStillPending, navClick, useNavPending } from '@/lib/client/navPending';
+import { NavPendingContent } from '@/components/ui/nav-pending-content';
 import { useAuth } from '@/hooks/useAuth';
 import {
   getTabSlot,
@@ -102,6 +104,9 @@ export function OwnerShell({
   }, [user?.uid]);
   const router = useRouter();
   const pathname = usePathname();
+  // A tapped sidebar/tab item is "on its way" until the route moves (shared state).
+  const navPending = useNavPending();
+  const pendingPath = isNavStillPending(navPending, pathname) ? navPending.path : null;
   // A 401 from any API call (expired/revoked session) reloads → server layout
   // redirects to the correct login instead of the user being stuck.
   useSessionExpiryRedirect();
@@ -225,12 +230,15 @@ export function OwnerShell({
                 aria-label="Owner"
               >
                 {visibleFor(navLinks).map((item) => {
-                  const active = pathname === item.href || pathname.startsWith(item.href + '/');
+                  const active = pendingPath
+                    ? item.href === pendingPath
+                    : pathname === item.href || pathname.startsWith(item.href + '/');
                   const Icon = item.icon;
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
+                      onClick={navClick(item.href, pathname)}
                       aria-current={active ? 'page' : undefined}
                       title={collapsed ? item.label : undefined}
                       className={`group flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-[13.5px] font-bold transition-colors press ${
@@ -331,7 +339,9 @@ export function OwnerShell({
                 container, which silently breaks position:sticky page headers.
                 Bottom padding clears the fixed tab bar + home-indicator inset. */}
             <main className="mx-auto flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 md:pb-7 w-full max-w-[1600px]">
-              <div className="animate-fade-up">{children}</div>
+              <div className="animate-fade-up">
+                <NavPendingContent>{children}</NavPendingContent>
+              </div>
             </main>
           </div>
         </PageHeaderProvider>

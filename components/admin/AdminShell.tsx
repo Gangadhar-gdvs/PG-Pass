@@ -38,6 +38,7 @@ import { Logo } from '@/components/brand/Logo';
 import { AuthLoader } from '@/components/brand/AuthShell';
 import { useScrolled } from '@/hooks/useScrolled';
 import { AdminLogin } from './AdminLogin';
+import { NavPendingContent } from '@/components/ui/nav-pending-content';
 import { AdminSidebar } from './AdminSidebar';
 import { BottomTabBar, type TabItem } from '@/components/ui/bottom-tab-bar';
 import type { Icon3DName } from '@/components/brand/Icon3D';
@@ -784,7 +785,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 <ListSkeleton rows={4} />
               </div>
             ) : (
-              <AdminContext.Provider value={ctx}>{children}</AdminContext.Provider>
+              <AdminContext.Provider value={ctx}>
+                <NavPendingContent>{children}</NavPendingContent>
+              </AdminContext.Provider>
             )}
           </div>
         </main>

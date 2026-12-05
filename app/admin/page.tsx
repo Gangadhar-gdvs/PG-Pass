@@ -184,7 +184,7 @@ function OverviewBody() {
       )}
 
       {/* Middle row: Platform Analytics + Quick Actions */}
-      <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         {loading && !stats ? (
           <PanelSkeleton height="h-64" />
         ) : (
@@ -202,7 +202,7 @@ function OverviewBody() {
       </div>
 
       {/* Bottom overview row: Recent PGs + Platform Queue */}
-      <div className="grid items-stretch gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         <SectionCard title="Recent PGs" icon="building" className="h-full" href={pgsHref}>
           {loading && !stats ? (
             <ListSkeleton rows={3} />

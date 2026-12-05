@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Menu, Plus, X } from 'lucide-react';
 import { IconTile, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 import { lockPageScroll } from '@/lib/client/scrollLock';
+import { isNavStillPending, navClick, startNavPending, useNavPending } from '@/lib/client/navPending';
 
 export interface TabItem {
   href: string;
@@ -119,24 +120,15 @@ export function BottomTabBar({
     const path = href.split('?')[0];
     return pathname === path || (!exactHrefs.has(href) && pathname.startsWith(path + '/'));
   };
-  const [pending, setPending] = useState<{ href: string; from: string } | null>(null);
-  if (pending && (pathname !== pending.from || matchesPath(pending.href))) {
-    // Navigation resolved (pathname moved) OR we're already on the target.
-    setPending(null);
-  }
-  const pendingHref = pending?.href ?? null;
-  const startPending = (href: string) => setPending({ href, from: pathname });
-  const isActive = (href: string) => (pendingHref ? pendingHref === href : matchesPath(href));
-
-  // Safety net: if a navigation never resolves (a redirect back to the same
-  // route, a cancelled/failed nav), the render-time clear above never fires and
-  // the optimistic highlight would stick forever. Clear it after a short window
-  // so the bar always falls back to the real `pathname`.
-  useEffect(() => {
-    if (!pending) return;
-    const id = setTimeout(() => setPending(null), 2500);
-    return () => clearTimeout(id);
-  }, [pending]);
+  // Shared with the page area (NavPendingContent) and the desktop sidebars:
+  // while the tapped route is on its way the tapped tab stays lit AND the page
+  // shows a loading skeleton — never the old page under the new tab. The old
+  // 2.5 s reset made the highlight jump back to the previous tab on a slow
+  // network; the store's own safety net is 10 s (navigation never landed).
+  const navPending = useNavPending();
+  const pendingPath = isNavStillPending(navPending, pathname) ? navPending.path : null;
+  const startPending = (href: string) => startNavPending(href, pathname);
+  const isActive = (href: string) => (pendingPath ? href.split('?')[0] === pendingPath : matchesPath(href));
 
   const primaryActive = primary.some((p) => isActive(p.href));
   const moreActive = !primaryActive && more.some((m) => isActive(m.href));
@@ -163,7 +155,7 @@ export function BottomTabBar({
       <Link
         key={item.href}
         href={item.href}
-        onClick={() => startPending(item.href)}
+        onClick={navClick(item.href, pathname)}
         aria-current={active ? 'page' : undefined}
         className="flex flex-1 justify-center press"
       >
