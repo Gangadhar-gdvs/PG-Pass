@@ -77,7 +77,7 @@ export function InstallPrompt() {
 
   return (
     <div className="fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto w-[min(92%,26rem)] md:bottom-4">
-      <div className="app-card flex items-center gap-3 rounded-[22px] border border-white/90 px-3.5 py-2.5 shadow-[0_18px_40px_-16px_rgba(70,40,160,0.45)]">
+      <div className="app-card flex items-center gap-3 rounded-[22px] px-3.5 py-2.5 shadow-[0_18px_40px_-16px_rgba(70,40,160,0.45)]">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[image:var(--grad-brand-soft)]">
           <Download className="h-5 w-5 text-brand" />
         </span>

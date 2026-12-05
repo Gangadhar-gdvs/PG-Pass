@@ -355,7 +355,7 @@ export function RentStatusCard({
 
               {showQr && (
                 <div className="well flex flex-col items-center justify-center p-5 text-center animate-pop">
-                  <div className="rounded-2xl border border-white bg-white p-3 shadow-[0_14px_30px_-14px_rgba(70,40,160,0.45)]">
+                  <div className="rounded-2xl bg-white p-3 shadow-[0_14px_30px_-14px_rgba(70,40,160,0.45)]">
                     {qrDataUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- dynamic client-generated data-URL QR code; next/image can't optimize a runtime data URL
                       <img src={qrDataUrl} alt="UPI QR Code" className="h-44 w-44" />

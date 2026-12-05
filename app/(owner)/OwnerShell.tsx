@@ -195,7 +195,7 @@ export function OwnerShell({
             collapsed ? 'w-[80px]' : 'w-[236px]'
           }`}
         >
-          <div className="flex h-full w-full flex-col justify-between gap-3 overflow-hidden border-r border-white/90 bg-white/75 px-3 py-4 backdrop-blur-xl shadow-[10px_0_30px_-20px_rgba(70,40,160,0.25)]">
+          <div className="flex h-full w-full flex-col justify-between gap-3 overflow-hidden bg-white/75 px-3 py-4 backdrop-blur-xl shadow-[10px_0_30px_-20px_rgba(70,40,160,0.25)]">
             <div className="flex min-h-0 flex-1 flex-col gap-3">
               {/* Logo + collapse toggle — single fixed-height row so collapsing never jumps */}
               <div className={`flex h-9 shrink-0 items-center justify-between ${collapsed ? 'px-0.5' : 'px-1.5'}`}>
@@ -235,7 +235,7 @@ export function OwnerShell({
                       title={collapsed ? item.label : undefined}
                       className={`group flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-[13.5px] font-bold transition-colors press ${
                         active
-                          ? 'bg-[linear-gradient(90deg,#E8DCFF_0%,#F6F1FF_100%)] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_16px_-10px_rgba(106,43,234,0.45)]'
+                          ? 'bg-[linear-gradient(90deg,#E8DCFF_0%,#F6F1FF_100%)] text-ink shadow-[0_6px_16px_-10px_rgba(106,43,234,0.45)]'
                           : 'text-ink-2 hover:bg-brand-50/80 hover:text-brand-700'
                       }`}
                     >
@@ -282,7 +282,7 @@ export function OwnerShell({
                 </button>
               </div>
             ) : (
-              <div className="shrink-0 rounded-[22px] border border-white bg-[linear-gradient(155deg,#F3ECFF_0%,#E4D4FF_100%)] p-3 shadow-[0_12px_26px_-16px_rgba(90,50,180,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]">
+              <div className="shrink-0 rounded-[22px] bg-[linear-gradient(155deg,#F3ECFF_0%,#E4D4FF_100%)] p-3 shadow-[0_12px_26px_-16px_rgba(90,50,180,0.45)]">
                 <Link
                   href="/profile"
                   aria-current={pathname === '/profile' ? 'page' : undefined}
@@ -330,7 +330,7 @@ export function OwnerShell({
             {/* overflow-x-CLIP (not hidden): `hidden` turns <main> into a scroll
                 container, which silently breaks position:sticky page headers.
                 Bottom padding clears the fixed tab bar + home-indicator inset. */}
-            <main className="mx-auto flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 md:pb-7 w-full max-w-6xl">
+            <main className="mx-auto flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 md:pb-7 w-full max-w-[1600px]">
               <div className="animate-fade-up">{children}</div>
             </main>
           </div>

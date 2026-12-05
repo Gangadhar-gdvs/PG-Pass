@@ -116,7 +116,7 @@ export function CycleOption({
       className={`relative flex min-h-[76px] flex-col justify-center rounded-2xl border-2 p-3.5 text-left transition-all press ${
         active
           ? 'border-brand bg-brand-50 shadow-[0_12px_24px_-16px_rgba(106,43,234,0.8)]'
-          : 'border-white bg-white/80 shadow-[0_8px_18px_-12px_rgba(70,40,160,0.35)] hover:border-brand-200'
+          : 'border-transparent bg-white/80 shadow-[0_8px_18px_-12px_rgba(70,40,160,0.35)] hover:border-brand-200'
       }`}
     >
       <span className="flex items-center justify-between gap-2">

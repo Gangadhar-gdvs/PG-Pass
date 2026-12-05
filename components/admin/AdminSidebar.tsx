@@ -34,7 +34,7 @@ export function AdminSidebar({
         collapsed ? 'w-[80px]' : 'w-[236px]'
       }`}
     >
-      <div className="flex h-full w-full flex-col justify-between gap-3 overflow-hidden border-r border-white/90 bg-white/75 px-3 py-4 backdrop-blur-xl shadow-[10px_0_30px_-20px_rgba(70,40,160,0.25)]">
+      <div className="flex h-full w-full flex-col justify-between gap-3 overflow-hidden bg-white/75 px-3 py-4 backdrop-blur-xl shadow-[10px_0_30px_-20px_rgba(70,40,160,0.25)]">
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* Logo + collapse toggle — single fixed-height row so collapsing never jumps */}
           <div className={`flex h-9 shrink-0 items-center justify-between ${collapsed ? 'px-0.5' : 'px-1.5'}`}>
@@ -72,7 +72,7 @@ export function AdminSidebar({
                   title={collapsed ? item.label : undefined}
                   className={`group relative flex h-10 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl px-3.5 text-left text-[13.5px] font-bold transition-colors press ${
                     isActive
-                      ? 'bg-[linear-gradient(90deg,#E8DCFF_0%,#F6F1FF_100%)] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_6px_16px_-10px_rgba(106,43,234,0.45)]'
+                      ? 'bg-[linear-gradient(90deg,#E8DCFF_0%,#F6F1FF_100%)] text-ink shadow-[0_6px_16px_-10px_rgba(106,43,234,0.45)]'
                       : 'text-ink-2 hover:bg-brand-50/80 hover:text-brand-700'
                   }`}
                 >
@@ -129,7 +129,7 @@ export function AdminSidebar({
             </button>
           </div>
         ) : (
-          <div className="shrink-0 rounded-[22px] border border-white bg-[linear-gradient(155deg,#F3ECFF_0%,#E4D4FF_100%)] p-3.5 text-center shadow-[0_12px_26px_-16px_rgba(90,50,180,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]">
+          <div className="shrink-0 rounded-[22px] bg-[linear-gradient(155deg,#F3ECFF_0%,#E4D4FF_100%)] p-3.5 text-center shadow-[0_12px_26px_-16px_rgba(90,50,180,0.45)]">
             <div className="mx-auto grid h-9 w-9 place-items-center">
               <Icon3D name="star" size={32} />
             </div>

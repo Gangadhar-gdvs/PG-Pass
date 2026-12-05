@@ -89,7 +89,7 @@ function PgDetail({ ownerId }: { ownerId: string }) {
     return (
       <>
         <PageHeader back={back} icon="building" title="PG details" subtitle="PG details" />
-        <div className="mx-auto max-w-xl py-6">
+        <div className="py-6">
           <div className="app-card">
             <EmptyState
               icon3d="building"

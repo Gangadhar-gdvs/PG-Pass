@@ -61,7 +61,7 @@ function PortalTopBar({ onLock }: { onLock?: () => void }) {
       className="sticky top-0 z-30 glass-bar"
       style={{ paddingTop: 'max(0.6rem, env(safe-area-inset-top))', paddingBottom: '0.6rem' }}
     >
-      <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4">
+      <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <Logo size={36} />
         {onLock && (
           <button
@@ -69,7 +69,7 @@ function PortalTopBar({ onLock }: { onLock?: () => void }) {
             onClick={onLock}
             title="Lock pass"
             aria-label="Lock pass"
-            className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white bg-white/90 px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] transition-colors hover:text-brand-700 cursor-pointer press"
+            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/90 px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] transition-colors hover:text-brand-700 cursor-pointer press"
           >
             <Lock className="w-4 h-4 text-brand" />
             <span>Lock</span>
@@ -173,7 +173,7 @@ export function TenantPortalView({ token }: TenantPortalViewProps) {
     return (
       <div className="min-h-screen">
         <PortalTopBar />
-        <main className="mx-auto w-full max-w-2xl space-y-5 px-4 pt-4 pb-10" aria-busy="true">
+        <main className="mx-auto w-full max-w-[1600px] space-y-5 px-4 sm:px-6 lg:px-8 pt-4 pb-10" aria-busy="true">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-2.5 pt-2">
               <Skeleton className="h-6 w-20 rounded-full" />
@@ -296,7 +296,7 @@ export function TenantPortalView({ token }: TenantPortalViewProps) {
     <div className="min-h-screen text-ink">
       <PortalTopBar onLock={handleLock} />
 
-      <main className="mx-auto w-full max-w-2xl space-y-5 px-4 pt-3 pb-10 text-left animate-fade-up">
+      <main className="mx-auto w-full max-w-[1600px] space-y-5 px-4 sm:px-6 lg:px-8 pt-3 pb-10 text-left animate-fade-up">
         {/* Greeting */}
         <HeroHeader
           variant="light"
@@ -309,7 +309,7 @@ export function TenantPortalView({ token }: TenantPortalViewProps) {
           subtitle="Welcome back to your PG!"
           meta={
             <div className="space-y-1.5">
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white bg-white/85 px-3.5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)]">
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/85 px-3.5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)]">
                 <MapPin className="h-4 w-4 shrink-0 text-brand" />
                 <span className="truncate">{portalData.pg.name}</span>
               </span>

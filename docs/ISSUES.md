@@ -1024,6 +1024,20 @@ Phase 1 fixed every open item already in the docs; Phase 2 audited every flow mo
   resident record.
 - Deploy: rules + 3 new composite indexes (runbook §4).
 
+## Design: soft 3D cards without white frames + full-width pages (5 Dec 2026)
+
+- 🟢 Every card/tile/banner showed a hard white (or pale-lavender) 1px frame plus a white inset top line
+  on the lavender page. Removed from the shared surfaces (`.app-card`, `.glass-solid`, `.well`,
+  `.tint-card`, `.hero-gradient`, `--shadow-glass`, `--shadow-tile`) and from ~75 per-component
+  `border-white` / white-inset uses in 40 files; depth now comes from layered shadows. Kept: form
+  fields, buttons, status-coloured borders, in-card dividers, avatar rings, chips on the purple hero.
+- 🟢 Several pages showed one narrow centred column with empty space on both sides: Settings, Staff,
+  Billing, Analytics, Reports, Support, the whole resident app (672px), the pass portal, the setup
+  wizard, Privacy/Terms, the landing CTA and the error/no-access cards. All now fill the content area
+  (shells capped at 1600px for very wide monitors). Sign-in forms and the PIN screen stay compact.
+- Checked visually at 1366px and 390px; functional recheck: typecheck/lint 0, unit 352/352, tour
+  280/280, e2e 51/51, build ✓. Rules documented in `docs/design-system.md` §3.
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a

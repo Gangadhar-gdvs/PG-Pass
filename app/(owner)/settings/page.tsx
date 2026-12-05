@@ -151,7 +151,7 @@ function SettingsPageInner() {
     // Render the REAL header during load so its shape never changes when data
     // arrives; only the body is a skeleton.
     return (
-      <div className="max-w-3xl mx-auto space-y-5">
+      <div className="space-y-5">
         <PageHeader
           icon="tools-purple"
           tint="slate"
@@ -166,7 +166,7 @@ function SettingsPageInner() {
 
   if (loadError) {
     return (
-      <div className="max-w-3xl mx-auto space-y-5">
+      <div className="space-y-5">
         <PageHeader
           icon="tools-purple"
           tint="slate"
@@ -180,7 +180,7 @@ function SettingsPageInner() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
+    <div className="space-y-5">
       <PageHeader
         icon="tools-purple"
         tint="slate"

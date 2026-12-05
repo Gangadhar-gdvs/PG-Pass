@@ -63,7 +63,7 @@ export function DocumentUploader({
     <div
       className={`flex flex-wrap items-center gap-3 rounded-[22px] p-3 transition-all ${
         done
-          ? 'border border-white bg-white/80 shadow-[var(--shadow-tile)]'
+          ? 'bg-white/80 shadow-[var(--shadow-tile)]'
           : 'border-2 border-dashed border-brand-200 bg-brand-50/60'
       }`}
     >

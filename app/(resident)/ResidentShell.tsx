@@ -90,11 +90,11 @@ export function ResidentShell({
           unreadCount={unreadCount}
           onBell={() => router.push('/resident/notifications')}
           onProfile={() => setProfileOpen(true)}
-          maxWidth="max-w-2xl"
+          maxWidth="max-w-[1600px]"
         />
 
         {/* overflow-x-CLIP keeps sticky page headers working (hidden would not). */}
-        <main className="flex-1 overflow-x-clip px-4 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 max-w-2xl mx-auto w-full">
+        <main className="flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-3 max-w-[1600px] mx-auto w-full">
           <div className="animate-fade-up">{children}</div>
         </main>
       </PageHeaderProvider>

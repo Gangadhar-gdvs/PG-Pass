@@ -492,7 +492,7 @@ export function PropertySetupWizard({
 
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5 py-2 text-left sm:py-4">
+    <div className="w-full space-y-5 py-2 text-left sm:py-4">
       {/* ---------------- Hero ---------------- */}
       <header className="relative flex items-center gap-2 sm:gap-6">
         <div className="relative z-10 min-w-0 flex-1 py-1">
@@ -508,7 +508,7 @@ export function PropertySetupWizard({
                 type="button"
                 onClick={onCancel}
                 disabled={submitting}
-                className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white bg-white/85 px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 disabled:opacity-50 press"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/85 px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 disabled:opacity-50 press"
               >
                 <X className="h-4 w-4" />
                 {addMode ? 'Cancel' : 'Cancel setup'}
@@ -751,7 +751,7 @@ export function PropertySetupWizard({
                     className={`flex min-h-[58px] w-full items-center gap-3 rounded-2xl border p-2.5 pr-3 text-left transition-all press select-none ${
                       isSelected
                         ? 'border-brand-300 bg-brand-50 ring-1 ring-brand-300 shadow-[var(--shadow-tile)]'
-                        : 'border-white bg-white/70 shadow-[var(--shadow-tile)] hover:bg-white'
+                        : 'border-transparent bg-white/70 shadow-[var(--shadow-tile)] hover:bg-white'
                     }`}
                   >
                     <IconBubble
@@ -805,7 +805,7 @@ export function PropertySetupWizard({
                     className={`p-3 transition-all sm:p-3.5 ${
                       isEnabled
                         ? `tint-card tint-${look.tint}`
-                        : 'rounded-[16px] border border-white/80 bg-white/45'
+                        : 'rounded-[16px] bg-white/45'
                     }`}
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -906,7 +906,7 @@ export function PropertySetupWizard({
                     className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[13px] transition-all press ${
                       isChecked
                         ? 'bg-brand-100 font-bold text-brand-700 ring-1 ring-brand-300'
-                        : 'border border-white bg-white/75 font-semibold text-ink-2 shadow-[var(--shadow-tile)] hover:text-brand-700'
+                        : 'bg-white/75 font-semibold text-ink-2 shadow-[var(--shadow-tile)] hover:text-brand-700'
                     }`}
                   >
                     {isChecked ? (
@@ -1014,7 +1014,7 @@ export function PropertySetupWizard({
                         className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition-all press ${
                           fl.isAcFloor
                             ? 'bg-info-bg text-info-ink ring-1 ring-info-line'
-                            : 'border border-white bg-white/85 text-muted shadow-[var(--shadow-tile)] hover:text-brand-700'
+                            : 'bg-white/85 text-muted shadow-[var(--shadow-tile)] hover:text-brand-700'
                         }`}
                       >
                         {fl.isAcFloor ? <Snowflake className="h-3.5 w-3.5" /> : <Zap className="h-3.5 w-3.5" />}

@@ -51,13 +51,13 @@ export function AuthShell({
         {/* Top row */}
         <div className="flex items-center justify-between py-0.5 md:py-1">
           <Link href="/?home" aria-label="PGPass home" className="press">
-            <span className="inline-flex items-center rounded-full bg-white/75 border border-white px-3 py-1.5 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
+            <span className="inline-flex items-center rounded-full bg-white/75 px-3 py-1.5 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
               <Logo size={28} />
             </span>
           </Link>
           <Link
             href={backHref}
-            className="inline-flex h-9 sm:h-10 items-center gap-1.5 rounded-full bg-white/80 border border-white px-3.5 text-[12.5px] sm:text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
+            className="inline-flex h-9 sm:h-10 items-center gap-1.5 rounded-full bg-white/80 px-3.5 text-[12.5px] sm:text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="hidden min-[380px]:inline">{backLabel}</span>

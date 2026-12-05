@@ -91,7 +91,7 @@ function KpiTile({
     return (
       <div className={`tint-card tint-${t} relative flex h-full items-center gap-3 px-3.5 py-3 sm:px-4`}>
         {status}
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/70 shadow-[0_4px_10px_-6px_rgba(70,40,160,0.25)]">
           <Icon3D name={icon} size={30} />
         </span>
         <div className="min-w-0 flex-1">
@@ -189,7 +189,7 @@ export default function AnalyticsPage() {
   if (loading) {
     // Real header during load so its shape doesn't change when data arrives.
     return (
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="space-y-5">
         <AnalyticsHeader />
         <StatGridSkeleton count={4} />
         <PanelSkeleton height="h-64" />
@@ -199,7 +199,7 @@ export default function AnalyticsPage() {
 
   if (featureDisabled) {
     return (
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="space-y-5">
         <AnalyticsHeader />
         <div className="app-card animate-fade-up">
           <EmptyState
@@ -215,7 +215,7 @@ export default function AnalyticsPage() {
 
   if (error) {
     return (
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="space-y-5">
         <AnalyticsHeader />
         <div className="app-card animate-fade-up">
           <EmptyState
@@ -244,7 +244,7 @@ export default function AnalyticsPage() {
   // warning banner instead of a misleading "no data yet" screen.
   if (!data || (data.totalBeds === 0 && !data.degraded?.occupancy)) {
     return (
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="space-y-5">
         <AnalyticsHeader />
         <div className="app-card animate-fade-up">
           <EmptyState
@@ -306,7 +306,7 @@ export default function AnalyticsPage() {
     : '';
 
   return (
-    <div className="max-w-5xl mx-auto space-y-5">
+    <div className="space-y-5">
       <AnalyticsHeader />
 
       {/* Honest partial-failure notice: when a sub-report fails to load we show

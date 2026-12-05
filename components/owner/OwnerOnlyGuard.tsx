@@ -24,7 +24,7 @@ export function OwnerOnlyGuard({ children }: { children: React.ReactNode }) {
   if (!allowed) {
     // Shown only for the instant before the redirect lands.
     return (
-      <div className="mx-auto max-w-md pt-6 animate-fade-up" role="status">
+      <div className="pt-6 animate-fade-up" role="status">
         <div className="app-card">
           <EmptyState
             illustration="shield-orbit"

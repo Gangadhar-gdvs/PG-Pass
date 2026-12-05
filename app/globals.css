@@ -125,8 +125,9 @@
   --radius-sheet: 28px;
 
   /* Depth */
-  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.9) inset, 0 2px 6px -2px rgba(70, 40, 160, 0.08), 0 14px 34px -16px rgba(70, 40, 160, 0.26);
-  --shadow-tile: 0 1px 0 0 rgba(255, 255, 255, 0.95) inset, 0 8px 18px -10px rgba(70, 40, 160, 0.30);
+  /* Soft 3D lift — layered drop shadows only (no white edge / inset line). */
+  --shadow-glass: 0 1px 2px rgba(70, 40, 160, 0.05), 0 4px 10px -4px rgba(70, 40, 160, 0.10), 0 16px 36px -18px rgba(70, 40, 160, 0.30);
+  --shadow-tile: 0 2px 6px -2px rgba(70, 40, 160, 0.10), 0 10px 22px -12px rgba(70, 40, 160, 0.32);
   --shadow-float: 0 24px 56px -18px rgba(70, 40, 160, 0.38);
   --shadow-brand: 0 12px 24px -10px rgba(106, 43, 234, 0.60), 0 1px 0 0 rgba(255, 255, 255, 0.35) inset;
 
@@ -283,17 +284,18 @@ body::before {
 
 /* ---------------- Surfaces ---------------- */
 
-/* Primary surface: frosted white glass card. */
+/* Primary surface: soft frosted card. Depth comes from the shadow — no outline
+   (the old 1px white border read as a hard white frame on the lavender page). */
 .app-card, .glass {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.70) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(255, 255, 255, 0.76) 100%);
+  border: 0;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-glass);
 }
 /* Solid variant for dense data (tables, long forms) — same look, no translucency. */
 .glass-solid {
   background: #FFFFFF;
-  border: 1px solid #EFEAFD;
+  border: 0;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-glass);
 }
@@ -306,7 +308,7 @@ body::before {
 /* Inset well inside a card (e.g. summary rows, quoted info). */
 .well {
   background: var(--color-lilac);
-  border: 1px solid #EEE8FD;
+  border: 0;
   border-radius: 16px;
 }
 
@@ -315,8 +317,8 @@ body::before {
   background: var(--tint-grad, linear-gradient(160deg, #F7F1FF 0%, #E5D7FE 100%));
   color: var(--tint-ink, #4510B8);
   border-radius: var(--radius-tile);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.95) inset, 0 10px 20px -12px var(--tint-shadow, rgba(110, 60, 230, 0.38));
+  border: 0;
+  box-shadow: 0 2px 6px -2px var(--tint-shadow, rgba(110, 60, 230, 0.38)), 0 12px 24px -14px var(--tint-shadow, rgba(110, 60, 230, 0.38));
 }
 .tint-violet { --tint: #EFE6FF; --tint-ink: #4510B8; --tint-grad: linear-gradient(160deg, #F8F3FF 0%, #E6D6FE 100%); --tint-shadow: rgba(110, 60, 230, 0.38); }
 .tint-indigo { --tint: #E7E6FF; --tint-ink: #3B2FB8; --tint-grad: linear-gradient(160deg, #F5F4FF 0%, #DCDAFD 100%); --tint-shadow: rgba(80, 70, 220, 0.34); }
@@ -349,7 +351,7 @@ body::before {
   background: var(--grad-hero);
   color: #fff;
   border-radius: 24px;
-  box-shadow: var(--shadow-hero), 0 1px 0 0 rgba(255, 255, 255, 0.25) inset;
+  box-shadow: var(--shadow-hero);
 }
 .app-gradient { background: var(--grad-brand); color: #fff; }
 .app-gradient-tint { background: transparent; }

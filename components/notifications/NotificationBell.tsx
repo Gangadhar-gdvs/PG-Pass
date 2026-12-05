@@ -23,7 +23,7 @@ export function NotificationBell({
       type="button"
       onClick={onClick}
       aria-label={hasUnread ? `Notifications (${unreadCount} unread)` : 'Notifications'}
-      className={`relative grid h-11 w-11 place-items-center rounded-full border border-white bg-white/90 text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] press ${className}`}
+      className={`relative grid h-11 w-11 place-items-center rounded-full bg-white/90 text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] press ${className}`}
     >
       <Bell className="h-5 w-5" strokeWidth={2.1} />
       {hasUnread && (

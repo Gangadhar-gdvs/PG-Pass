@@ -121,7 +121,7 @@ export function Drawer({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative z-50 flex w-full flex-col overflow-hidden max-h-[calc(100%-1.25rem)] h-[calc(100%-1.25rem)] md:h-full md:max-h-none rounded-t-[28px] md:rounded-t-none md:rounded-l-[28px] bg-[linear-gradient(180deg,#F8F5FF_0%,#F1ECFF_100%)] border border-white shadow-[0_-18px_60px_-20px_rgba(40,20,120,0.45)] md:shadow-[-24px_0_60px_-24px_rgba(40,20,120,0.45)] ${widths[width]} animate-sheet focus:outline-none`}
+        className={`relative z-50 flex w-full flex-col overflow-hidden max-h-[calc(100%-1.25rem)] h-[calc(100%-1.25rem)] md:h-full md:max-h-none rounded-t-[28px] md:rounded-t-none md:rounded-l-[28px] bg-[linear-gradient(180deg,#F8F5FF_0%,#F1ECFF_100%)] shadow-[0_-18px_60px_-20px_rgba(40,20,120,0.45)] md:shadow-[-24px_0_60px_-24px_rgba(40,20,120,0.45)] ${widths[width]} animate-sheet focus:outline-none`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

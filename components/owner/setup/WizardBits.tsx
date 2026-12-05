@@ -5,7 +5,7 @@ import { Check, Minus, Plus, type LucideIcon } from 'lucide-react';
 import { IconTile, IconBubble, GlyphTile, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 
 const ROUND_BTN =
-  'grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white bg-white/90 text-brand-700 shadow-[var(--shadow-tile)] transition-colors press hover:bg-white hover:text-brand-800';
+  'grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/90 text-brand-700 shadow-[var(--shadow-tile)] transition-colors press hover:bg-white hover:text-brand-800';
 
 /** Violet check (selected) or empty ring (not selected). */
 export function SelectMark({ selected, className = '' }: { selected: boolean; className?: string }) {
@@ -84,7 +84,7 @@ export function ChoiceTile({
       className={`relative flex w-full min-h-[64px] items-center gap-3 rounded-2xl border p-3 text-left transition-all press sm:flex-col sm:items-start sm:gap-2.5 sm:p-3.5 ${
         selected
           ? 'border-brand-300 bg-brand-50 ring-1 ring-brand-300 shadow-[var(--shadow-tile)]'
-          : 'border-white bg-white/70 shadow-[var(--shadow-tile)] hover:bg-white'
+          : 'border-transparent bg-white/70 shadow-[var(--shadow-tile)] hover:bg-white'
       }`}
     >
       <IconBubble icon={icon} tint={tint} size={42} />

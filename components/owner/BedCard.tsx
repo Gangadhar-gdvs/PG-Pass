@@ -74,7 +74,7 @@ export function TileIconButton({
       title={title}
       aria-label={title}
       onClick={onClick}
-      className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white bg-white/85 shadow-[0_6px_14px_-8px_rgba(70,40,160,0.45)] transition-colors hover:bg-white press [&>svg]:h-4 [&>svg]:w-4 ${className}`}
+      className={`grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/85 shadow-[0_6px_14px_-8px_rgba(70,40,160,0.45)] transition-colors hover:bg-white press [&>svg]:h-4 [&>svg]:w-4 ${className}`}
     >
       {children}
     </button>

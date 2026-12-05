@@ -177,7 +177,7 @@ export function SupportChat({
             <React.Fragment key={m.id}>
               {showDaySep && when && (
                 <div className="flex justify-center py-1">
-                  <span className="rounded-full border border-white bg-white/80 px-3 py-1 text-[11px] font-semibold text-muted shadow-[0_4px_12px_-8px_rgba(70,40,160,0.4)]">
+                  <span className="rounded-full bg-white/80 px-3 py-1 text-[11px] font-semibold text-muted shadow-[0_4px_12px_-8px_rgba(70,40,160,0.4)]">
                     {dayLabel(when)}
                   </span>
                 </div>
@@ -187,7 +187,7 @@ export function SupportChat({
                   className={`max-w-[82%] sm:max-w-[75%] px-4 py-2.5 text-sm leading-relaxed ${
                     mine
                       ? 'rounded-[20px] rounded-br-md bg-[image:var(--grad-brand)] text-white shadow-[0_12px_22px_-12px_rgba(106,43,234,0.65),inset_0_1px_0_rgba(255,255,255,0.3)]'
-                      : 'rounded-[20px] rounded-bl-md border border-white bg-white/90 text-ink shadow-[0_10px_20px_-14px_rgba(70,40,160,0.45)]'
+                      : 'rounded-[20px] rounded-bl-md bg-white/90 text-ink shadow-[0_10px_20px_-14px_rgba(70,40,160,0.45)]'
                   }`}
                 >
                   <span className="block whitespace-pre-wrap break-words">{m.text}</span>

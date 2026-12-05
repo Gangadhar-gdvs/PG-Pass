@@ -113,7 +113,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className="relative z-[61] w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto overflow-x-hidden rounded-[28px] border border-white bg-[linear-gradient(180deg,#FFFFFF_0%,#F5F0FF_100%)] p-6 shadow-[0_30px_70px_-24px_rgba(40,20,120,0.55)] animate-pop focus:outline-none"
+        className="relative z-[61] w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto overflow-x-hidden rounded-[28px] bg-[linear-gradient(180deg,#FFFFFF_0%,#F5F0FF_100%)] p-6 shadow-[0_30px_70px_-24px_rgba(40,20,120,0.55)] animate-pop focus:outline-none"
         style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div aria-hidden className="pointer-events-none absolute -top-14 -right-12 h-40 w-40 rounded-full bg-[#D9C6FF]/50 blur-3xl" />

@@ -152,7 +152,7 @@ function BillingPageInner() {
   if (loading) {
     // Real header during load so its shape doesn't change when data arrives.
     return (
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="space-y-5">
         <PageHeader
           icon="rupee"
           tint="mint"
@@ -168,7 +168,7 @@ function BillingPageInner() {
 
   if (loadError) {
     return (
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="space-y-5">
         <PageHeader
           icon="rupee"
           tint="mint"
@@ -184,7 +184,7 @@ function BillingPageInner() {
   const bedSlotsLeft = currentLimits.maxBeds - totalBedsCount;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-5 text-left">
+    <div className="space-y-5 text-left">
       {/* Top Header */}
       <PageHeader
         icon="rupee"
@@ -193,7 +193,7 @@ function BillingPageInner() {
         highlight="Platform Quotas"
         subtitle="Flat, zero-commission SaaS pricing. Never pay a percentage of your rent."
         actions={
-          <span className="inline-flex h-10 items-center gap-2 rounded-full border border-white bg-white/75 pl-4 pr-1.5 text-[13px] font-semibold text-muted shadow-[0_6px_16px_-10px_rgba(70,40,160,0.4)]">
+          <span className="inline-flex h-10 items-center gap-2 rounded-full bg-white/75 pl-4 pr-1.5 text-[13px] font-semibold text-muted shadow-[0_6px_16px_-10px_rgba(70,40,160,0.4)]">
             Active Tier
             <span className="inline-flex h-7 items-center rounded-full bg-[image:var(--grad-brand)] px-3 text-xs font-bold capitalize text-white shadow-[var(--shadow-brand)]">
               {currentTier} Plan
@@ -463,7 +463,7 @@ function BillingPageInner() {
                 </span>{' '}
                 via any UPI App:
               </span>
-              <div className="rounded-[20px] border border-white bg-white p-2.5 shadow-[0_14px_30px_-16px_rgba(70,40,160,0.45)]">
+              <div className="rounded-[20px] bg-white p-2.5 shadow-[0_14px_30px_-16px_rgba(70,40,160,0.45)]">
                 {qrDataUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- dynamic client-generated data-URL QR code; next/image can't optimize a runtime data URL
                   <img

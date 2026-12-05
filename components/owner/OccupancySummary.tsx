@@ -225,7 +225,7 @@ export function OccupancySummary({
                 type="button"
                 onClick={() => setPeekId(null)}
                 aria-label="Close bed preview"
-                className="grid h-11 w-11 place-items-center rounded-full border border-white bg-white text-ink-2 shadow-[0_6px_14px_-8px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
+                className="grid h-11 w-11 place-items-center rounded-full bg-white text-ink-2 shadow-[0_6px_14px_-8px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
               >
                 <X className="h-4 w-4" />
               </button>

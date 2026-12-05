@@ -119,7 +119,7 @@ export function TenantPhotoGallery({ tenantId }: { tenantId: string }) {
           <button
             type="button"
             aria-label="Close preview"
-            className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full border border-white bg-white/90 text-ink-2 shadow-[var(--shadow-float)] press"
+            className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full bg-white/90 text-ink-2 shadow-[var(--shadow-float)] press"
             style={{ marginTop: 'env(safe-area-inset-top)' }}
           >
             <X className="h-5 w-5" />

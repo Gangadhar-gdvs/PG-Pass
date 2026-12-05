@@ -13,7 +13,7 @@ import { EmptyState } from '@/components/ui/empty-state';
  */
 export function OwnerDataError({ title, serverOnly }: { title: string; serverOnly: boolean }) {
   return (
-    <div className="mx-auto max-w-xl py-6">
+    <div className="py-6">
       <div className="app-card">
         <EmptyState
           icon3d="alert"

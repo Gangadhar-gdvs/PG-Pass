@@ -81,7 +81,7 @@ export function DataTable<T>({
                     }
                   : undefined
               }
-              className={`relative block w-full text-left rounded-2xl bg-white/80 border border-[#F0EBFD] px-4 py-3 space-y-1.5 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.3)] ${
+              className={`relative block w-full text-left rounded-2xl bg-white/85 px-4 py-3 space-y-1.5 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.3)] ${
                 onRowClick ? "active:scale-[0.99] transition-transform cursor-pointer pr-9" : "cursor-default"
               }`}
             >

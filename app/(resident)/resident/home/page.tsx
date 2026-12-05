@@ -162,7 +162,7 @@ export default function ResidentHome() {
         subtitle={tenancies.length > 0 ? 'Welcome back to your PG!' : 'Find and join a PG to get started'}
         meta={
           currentPg ? (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white bg-white/85 px-3.5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)]">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/85 px-3.5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)]">
               <MapPin className="h-4 w-4 shrink-0 text-brand" />
               <span className="truncate">{currentPg}</span>
             </span>

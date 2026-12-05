@@ -198,7 +198,7 @@ function StaffPageInner() {
     // Real header during load so its shape doesn't change when data arrives;
     // body matches the page: plan/quota card → staff list.
     return (
-      <div className="max-w-4xl mx-auto space-y-5">
+      <div className="space-y-5">
         <PageHeader
           icon="staff"
           tint="indigo"
@@ -214,7 +214,7 @@ function StaffPageInner() {
 
   if (loadError) {
     return (
-      <div className="max-w-4xl mx-auto space-y-5">
+      <div className="space-y-5">
         <PageHeader
           icon="staff"
           tint="indigo"
@@ -235,7 +235,7 @@ function StaffPageInner() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5 text-left">
+    <div className="space-y-5 text-left">
       {/* Top Header */}
       <PageHeader
         icon="staff"

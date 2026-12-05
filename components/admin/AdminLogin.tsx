@@ -55,10 +55,10 @@ export function AdminLogin({
       >
         {/* Top bar */}
         <div className="flex items-center justify-between py-0.5 md:py-1">
-          <span className="inline-flex items-center rounded-full border border-white bg-white/75 px-3 py-1.5 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
+          <span className="inline-flex items-center rounded-full bg-white/75 px-3 py-1.5 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
             <Logo size={28} />
           </span>
-          <span className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-white bg-white/80 px-3 text-[12px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] sm:px-3.5 sm:text-[13px]">
+          <span className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-white/80 px-3 text-[12px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] sm:px-3.5 sm:text-[13px]">
             <Lock className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
             <span className="hidden min-[380px]:inline">Authorized personnel</span>
             <span className="min-[380px]:hidden">Admin only</span>

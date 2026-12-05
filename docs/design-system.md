@@ -94,6 +94,19 @@ pages.** (Gradient stops inside the kit are the only exception.)
 | `.field` | Raw `<input>/<textarea>/<select>` that can't use the kit components. |
 | `.btn-pill` / `.btn-soft` | Link styled as primary / secondary pill. |
 
+**Soft 3D, no frames (5 Dec 2026).** Cards, tiles, banners, panels, dialogs and sheets get their
+depth from the layered shadow only (`--shadow-glass`, `--shadow-tile`, tint shadows) — **no white or
+pale-lavender outline and no white inset top line**. Don't add `border border-white`, `border-white/…`,
+`border border-[#EEE8FD]` or `inset_0_1px_0_rgba(255,255,255,…)` to a surface. Selectable cards use
+`border-transparent` when unselected and a brand border when selected (so nothing shifts). Outlines
+stay only where they carry meaning: form fields, outline/soft buttons, coloured status borders,
+in-card divider lines, and the white ring that separates overlapping avatars.
+
+**Pages fill the content area.** No narrow centred page wrappers (`max-w-3xl mx-auto` around a page):
+shells cap content at `max-w-[1600px]` (owner, admin, resident, pass portal) and every page fills it.
+Status cards (load error, no access, not found) fill the width with their content centred. Only
+sign-in forms (owner/resident/admin login, the pass PIN screen) stay compact by design.
+
 ## 4. Components — how to build pages
 
 ### Page anatomy (every internal page)

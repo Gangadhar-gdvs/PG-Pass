@@ -73,8 +73,8 @@ export function StaffPermissionsEditor({
               onClick={() => toggle(p)}
               className={`flex min-h-12 items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all press ${
                 on
-                  ? 'border-white bg-white shadow-[var(--shadow-tile)]'
-                  : 'border-white/70 bg-white/50 hover:bg-white/80'
+                  ? 'border-transparent bg-white shadow-[var(--shadow-tile)]'
+                  : 'border-transparent bg-white/50 hover:bg-white/80'
               }`}
             >
               <span className={`min-w-0 text-[13px] leading-snug ${on ? 'font-bold text-ink' : 'font-semibold text-muted'}`}>

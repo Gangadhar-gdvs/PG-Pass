@@ -186,7 +186,7 @@ export function PgDetailDrawer({
               <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 md:px-6 pb-2 no-scrollbar">
                 {detail.photos.map((p) => (
                   <figure key={p.id} className="w-[78%] sm:w-[60%] shrink-0 snap-start">
-                    <div className="overflow-hidden rounded-2xl border border-white bg-white shadow-[0_12px_26px_-16px_rgba(70,40,160,0.45)]">
+                    <div className="overflow-hidden rounded-2xl bg-white shadow-[0_12px_26px_-16px_rgba(70,40,160,0.45)]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.publicUrl} alt={p.caption || p.category} className="h-44 w-full object-cover" />
                     </div>

@@ -96,7 +96,7 @@ export default function LandingPage() {
               className={`inline-flex items-center py-2 transition-all duration-200 press ${
                 headerScrolled
                   ? 'rounded-none border border-transparent bg-transparent px-0 shadow-none'
-                  : 'rounded-full glass-bar border border-white px-4 shadow-[0_12px_28px_-16px_rgba(70,40,160,0.45)]'
+                  : 'rounded-full glass-bar px-4 shadow-[0_12px_28px_-16px_rgba(70,40,160,0.45)]'
               }`}
             >
               <Logo size={36} />
@@ -144,7 +144,7 @@ export default function LandingPage() {
               className={`md:hidden grid h-12 w-12 place-items-center text-ink transition-all duration-200 press ${
                 headerScrolled
                   ? 'rounded-full border border-transparent bg-transparent shadow-none hover:bg-brand-100/80'
-                  : 'rounded-full glass-bar border border-white shadow-[0_12px_28px_-16px_rgba(70,40,160,0.5)]'
+                  : 'rounded-full glass-bar shadow-[0_12px_28px_-16px_rgba(70,40,160,0.5)]'
               }`}
             >
               {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -188,7 +188,7 @@ export default function LandingPage() {
         <section className={`relative ${LANDING_CONTAINER} pt-3 sm:pt-4 md:pt-3`}>
           <div className="relative grid items-center gap-4 md:gap-2 md:grid-cols-[1.05fr_0.95fr]">
             <div className="relative z-10 max-w-[56%] min-[480px]:max-w-[60%] md:max-w-none">
-              <span className="hidden md:inline-flex items-center gap-2 rounded-full bg-white/85 border border-white px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-[0_8px_18px_-12px_rgba(70,40,160,0.4)]">
+              <span className="hidden md:inline-flex items-center gap-2 rounded-full bg-white/85 px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-[0_8px_18px_-12px_rgba(70,40,160,0.4)]">
                 <Icon3D name="bolt" size={16} />
                 100% free · Direct UPI, 0% fees
               </span>
@@ -222,7 +222,7 @@ export default function LandingPage() {
                 />
                 <div
                   aria-hidden
-                  className="hidden md:flex absolute right-[16%] top-2 z-20 h-12 w-12 items-center justify-center rounded-2xl border border-white bg-white/95 shadow-[0_14px_28px_-10px_rgba(70,40,160,0.45)] animate-float"
+                  className="hidden md:flex absolute right-[16%] top-2 z-20 h-12 w-12 items-center justify-center rounded-2xl bg-white/95 shadow-[0_14px_28px_-10px_rgba(70,40,160,0.45)] animate-float"
                 >
                   <Icon3D name="bell-purple" size={28} />
                   <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-danger ring-2 ring-white" />
@@ -360,7 +360,7 @@ export default function LandingPage() {
               {PILLARS.map((p) => (
                 <div
                   key={p.title}
-                  className="flex flex-col items-center rounded-[20px] border border-white bg-white/75 px-2 py-4 sm:py-6 text-center shadow-[var(--shadow-tile)] lift"
+                  className="flex flex-col items-center rounded-[20px] bg-white/75 px-2 py-4 sm:py-6 text-center shadow-[var(--shadow-tile)] lift"
                 >
                   <Icon3D name={p.icon} size={52} className="sm:!h-16 sm:!w-16" />
                   <h3 className="mt-2.5 text-[12.5px] sm:text-[15px] font-bold leading-tight text-ink">{p.title}</h3>
@@ -373,7 +373,7 @@ export default function LandingPage() {
 
         {/* ===================== WHY CHOOSE ===================== */}
         <section className={`${LANDING_CONTAINER} pt-5 sm:pt-8`}>
-          <div className="relative overflow-hidden rounded-[30px] border border-white bg-[linear-gradient(120deg,#F4EEFF_0%,#E5D7FE_100%)] p-5 sm:p-8 lg:p-10 shadow-[var(--shadow-glass)]">
+          <div className="relative overflow-hidden rounded-[30px] bg-[linear-gradient(120deg,#F4EEFF_0%,#E5D7FE_100%)] p-5 sm:p-8 lg:p-10 shadow-[var(--shadow-glass)]">
             <div className="grid items-center gap-4 md:grid-cols-[1.1fr_1fr]">
               <div className="relative z-10 max-w-[62%] md:max-w-none">
                 <span className="chip !bg-white/70">Why Choose PGPass?</span>
@@ -393,7 +393,7 @@ export default function LandingPage() {
 
             <div className="relative z-10 mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 stagger">
               {FEATURES.map((f) => (
-                <div key={f.title} className="flex items-start gap-3 rounded-[20px] border border-white bg-white/80 p-4 shadow-[var(--shadow-tile)] lift">
+                <div key={f.title} className="flex items-start gap-3 rounded-[20px] bg-white/80 p-4 shadow-[var(--shadow-tile)] lift">
                   <IconBubble icon={f.icon} tint={f.tint} size={48} />
                   <div className="min-w-0">
                     <h3 className="text-[15px] font-bold text-ink">{f.title}</h3>
@@ -432,7 +432,7 @@ export default function LandingPage() {
 
         {/* ===================== RESIDENT LOOKUP ===================== */}
         <section id="resident" className={`${LANDING_CONTAINER} scroll-mt-24 pt-12 sm:pt-16`}>
-          <div className="mx-auto max-w-xl app-card relative overflow-hidden rounded-[30px] p-6 sm:p-8 text-center shadow-[var(--shadow-float)]">
+          <div className="app-card relative overflow-hidden rounded-[30px] p-6 sm:p-8 text-center shadow-[var(--shadow-float)]">
             <Illustration name="shield-orbit" width={190} float className="mx-auto" />
             <h2 className="mt-1 text-[24px] font-extrabold tracking-[-0.025em] text-ink">
               Staying at a <span className="text-gradient">PG?</span>

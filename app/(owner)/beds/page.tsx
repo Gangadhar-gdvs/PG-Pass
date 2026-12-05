@@ -168,7 +168,7 @@ function RoomsAndBeds({ params }: { params: Awaited<SearchParams> }) {
   if (!owner) {
     // No PG profile yet — first-time setup runs on Home.
     return (
-      <div className="mx-auto max-w-xl py-6">
+      <div className="py-6">
         <div className="app-card">
           <EmptyState
             illustration="clipboard"

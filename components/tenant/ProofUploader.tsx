@@ -65,7 +65,7 @@ export function ProofUploader({
   };
 
   return (
-    <div className="rounded-[22px] border border-white bg-white/85 p-4 text-left shadow-[0_10px_24px_-16px_rgba(70,40,160,0.4)]">
+    <div className="rounded-[22px] bg-white/85 p-4 text-left shadow-[0_10px_24px_-16px_rgba(70,40,160,0.4)]">
       <div className="mb-3.5 flex items-start gap-3">
         <IconTile icon="doc" tint="sky" size={38} />
         <div className="min-w-0">

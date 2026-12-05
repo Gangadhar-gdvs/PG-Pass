@@ -12,7 +12,7 @@ export default async function NotFound() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10 text-center">
       <Link href={homeHref} aria-label="PGPass home" className="mb-6 press">
-        <span className="inline-flex items-center rounded-full bg-white/70 border border-white px-4 py-2.5 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
+        <span className="inline-flex items-center rounded-full bg-white/70 px-4 py-2.5 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
           <Logo size={36} />
         </span>
       </Link>

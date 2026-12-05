@@ -409,7 +409,7 @@ function DrawerBody({
           </div>
           <a
             href={telHref(tenant.emergencyContactPhone)}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white bg-white text-brand-700 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] transition-colors hover:bg-brand-50 press"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-brand-700 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] transition-colors hover:bg-brand-50 press"
             aria-label="Call emergency contact"
           >
             <Phone className="h-4 w-4" />

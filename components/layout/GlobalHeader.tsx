@@ -47,7 +47,7 @@ export function GlobalHeader({
     <header
       className={`sticky top-0 z-30 transition-all duration-200 ${
         scrolled
-          ? 'border-b border-white/80 bg-white/80 backdrop-blur-md shadow-[0_10px_28px_-16px_rgba(70,40,160,0.28)]'
+          ? 'bg-white/80 backdrop-blur-md shadow-[0_10px_28px_-16px_rgba(70,40,160,0.28)]'
           : 'border-b border-transparent bg-transparent shadow-none'
       }`}
       style={{ paddingTop: 'env(safe-area-inset-top)' }}

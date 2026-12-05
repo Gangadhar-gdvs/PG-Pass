@@ -630,12 +630,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <header
           className={`sticky top-0 z-30 transition-all duration-200 ${
             headerScrolled
-              ? 'border-b border-white/80 bg-white/80 backdrop-blur-md shadow-[0_10px_28px_-16px_rgba(70,40,160,0.28)]'
+              ? 'bg-white/80 backdrop-blur-md shadow-[0_10px_28px_-16px_rgba(70,40,160,0.28)]'
               : 'border-b border-transparent bg-transparent shadow-none'
           }`}
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
-          <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 md:py-3 lg:px-8">
+          <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6 md:py-3 lg:px-8">
             {/* Mobile title / logo */}
             <div className="flex min-w-0 items-center md:hidden">
               {showHeaderTitle && activeNav ? (
@@ -672,7 +672,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     }}
                     placeholder="Search PGs... (e.g. PG, owner, phone)"
                     aria-label="Global admin search"
-                    className="h-10 w-full rounded-full border border-white bg-white/85 pl-10 pr-12 text-[12.5px] font-medium text-ink placeholder:text-faint shadow-[0_8px_20px_-14px_rgba(70,40,160,0.4)] transition-all focus-visible:bg-white focus-visible:border-brand focus-visible:outline-none focus-visible:shadow-[0_0_0_4px_rgba(123,63,242,0.12)]"
+                    className="h-10 w-full rounded-full bg-white/85 pl-10 pr-12 text-[12.5px] font-medium text-ink placeholder:text-faint shadow-[0_8px_20px_-14px_rgba(70,40,160,0.4)] transition-all focus-visible:bg-white focus-visible:border-brand focus-visible:outline-none focus-visible:shadow-[0_0_0_4px_rgba(123,63,242,0.12)]"
                   />
                   <kbd
                     aria-hidden="true"
@@ -695,7 +695,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                         ? `System error logs (${bellCount} errors)`
                         : 'System error logs'
                   }
-                  className="relative grid h-10 w-10 place-items-center rounded-full border border-white bg-white/90 text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] press"
+                  className="relative grid h-10 w-10 place-items-center rounded-full bg-white/90 text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] press"
                 >
                   <Bell className="h-[18px] w-[18px]" strokeWidth={2.1} />
                   {bellCount > 0 && (
@@ -774,7 +774,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Main content — bottom padding on phones clears the fixed bottom nav + FAB. */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-2 pb-[calc(8rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-2 md:pb-12 lg:px-8">
+        <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 pt-2 pb-[calc(8rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-2 md:pb-12 lg:px-8">
           <div key={pathname} className="animate-fade-up space-y-4">
             {meError ? (
               <LoadError title="Couldn't open the admin console" message={meError} onRetry={() => void loadMe()} />

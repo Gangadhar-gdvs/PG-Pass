@@ -184,7 +184,7 @@ export function Dropdown({
             ref={panelRef}
             role="listbox"
             tabIndex={-1}
-            className="fixed z-[70] max-h-64 overflow-y-auto rounded-2xl border border-white bg-white/97 p-1.5 shadow-[0_22px_48px_-16px_rgba(70,40,160,0.4)] ring-1 ring-line animate-pop"
+            className="fixed z-[70] max-h-64 overflow-y-auto rounded-2xl bg-white/97 p-1.5 shadow-[0_22px_48px_-16px_rgba(70,40,160,0.4)] ring-1 ring-line animate-pop"
             style={{ left: rect.left, top: rect.top, width: rect.width }}
           >
             {options.map((opt, i) => {

@@ -246,8 +246,8 @@ export function WhatsAppReminderModal({
                         isSelected
                           ? 'border-brand-300 bg-brand-50 ring-1 ring-brand-300 shadow-[var(--shadow-tile)]'
                           : isReminded
-                          ? 'border-white/70 bg-white/45 opacity-80'
-                          : 'border-white bg-white/75 shadow-[var(--shadow-tile)] hover:bg-white'
+                          ? 'border-transparent bg-white/45 opacity-80'
+                          : 'border-transparent bg-white/75 shadow-[var(--shadow-tile)] hover:bg-white'
                       }`}
                     >
                       <Avatar name={bed.tenantName || 'R'} size="md" />
@@ -277,7 +277,7 @@ export function WhatsAppReminderModal({
                           aria-label="Email reminder"
                           disabled={emailingBedId === bed.id}
                           onClick={() => emailReminderForBed(bed)}
-                          className="grid h-11 w-11 place-items-center rounded-full border border-white bg-white/90 text-ink-2 shadow-[var(--shadow-tile)] transition-colors press hover:text-brand-700 disabled:opacity-50"
+                          className="grid h-11 w-11 place-items-center rounded-full bg-white/90 text-ink-2 shadow-[var(--shadow-tile)] transition-colors press hover:text-brand-700 disabled:opacity-50"
                         >
                           <Mail className="h-4 w-4" />
                         </button>
@@ -286,7 +286,7 @@ export function WhatsAppReminderModal({
                           title="Copy text"
                           aria-label="Copy text"
                           onClick={() => handleCopyMessage(bed)}
-                          className="grid h-11 w-11 place-items-center rounded-full border border-white bg-white/90 text-ink-2 shadow-[var(--shadow-tile)] transition-colors press hover:text-brand-700"
+                          className="grid h-11 w-11 place-items-center rounded-full bg-white/90 text-ink-2 shadow-[var(--shadow-tile)] transition-colors press hover:text-brand-700"
                         >
                           <Copy className="h-4 w-4" />
                         </button>

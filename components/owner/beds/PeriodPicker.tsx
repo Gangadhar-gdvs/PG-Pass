@@ -5,7 +5,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { labelPeriod, shiftPeriod } from './bedStatus';
 
 const arrowClass =
-  'grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white bg-white text-brand-700 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] transition-colors hover:bg-brand-50 press';
+  'grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-brand-700 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)] transition-colors hover:bg-brand-50 press';
 
 /**
  * Billing-month navigator: ‹ arrows, a tappable month label that opens the OS

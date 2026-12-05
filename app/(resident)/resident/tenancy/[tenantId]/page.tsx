@@ -301,7 +301,7 @@ export default function TenancyDetail() {
         subtitle="Welcome back to your PG!"
         meta={
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white bg-white/85 px-3.5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)]">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/85 px-3.5 py-2 text-[13px] font-semibold text-ink shadow-[0_8px_18px_-10px_rgba(70,40,160,0.45)]">
               <Building2 className="h-4 w-4 shrink-0 text-brand" />
               <span className="truncate">{tenant.ownerName || 'Your Tenancy'}</span>
             </span>
@@ -415,7 +415,7 @@ export default function TenancyDetail() {
               const days = daysBetween(today, due);
               return (
                 <div key={r.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                  <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-brand-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl bg-brand-100">
                     <span className="font-mono-numbers text-[19px] font-extrabold leading-none text-ink">{dd}</span>
                     <span className="mt-0.5 text-[11.5px] font-bold text-brand-700">{MONTHS[Number(mm) - 1] ?? mm}</span>
                   </div>

@@ -20,7 +20,7 @@ export function LoadError({
   title?: string;
 }) {
   return (
-    <div className="mx-auto max-w-xl py-6">
+    <div className="py-6">
       <div className="app-card">
         <EmptyState
           icon3d="alert"
@@ -69,7 +69,7 @@ export function NoAccess({
           permission ? ` the "${permission}"` : ''
         } access.`;
   return (
-    <div className="mx-auto max-w-xl py-6">
+    <div className="py-6">
       <div className="app-card">
         <EmptyState icon3d="alert" tint="amber" title={title} description={description} />
       </div>

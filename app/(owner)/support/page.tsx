@@ -38,7 +38,7 @@ export default function OwnerSupportPage() {
     // (~6rem) + bottom inset. Mobile cancels the shell's top padding (-mt-3, which
     // matches <main>'s pt-3) so the chat card gets every available pixel; desktop
     // is a centred column.
-    <div className="-mt-3 md:mx-auto md:mt-0 md:max-w-2xl flex flex-col gap-3 md:gap-4 py-3 md:py-0 h-[calc(100dvh-3.25rem-env(safe-area-inset-top)-6rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)]">
+    <div className="-mt-3 md:mt-0 flex flex-col gap-3 md:gap-4 py-3 md:py-0 h-[calc(100dvh-3.25rem-env(safe-area-inset-top)-6rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-4rem)]">
       <PageHeader
         icon="bell-purple"
         tint="violet"

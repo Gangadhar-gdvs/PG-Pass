@@ -247,7 +247,7 @@ export function PageHeader({
           <Link
             href={back.href}
             aria-label={back.label}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white bg-white text-ink-2 shadow-[0_6px_14px_-8px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-ink-2 shadow-[0_6px_14px_-8px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
@@ -614,7 +614,7 @@ export function InfoBanner({
   const t = BANNER[tone];
   return (
     <div
-      className={`relative overflow-hidden rounded-[22px] border border-white/90 ${t.bg} shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_26px_-16px_rgba(70,40,160,0.35)] ${className}`}
+      className={`relative overflow-hidden rounded-[22px] ${t.bg} shadow-[0_2px_8px_-4px_rgba(70,40,160,0.12),0_12px_26px_-16px_rgba(70,40,160,0.35)] ${className}`}
     >
       <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -657,7 +657,7 @@ export function FilterChips<T extends string>({
             className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-all press ${
               active
                 ? 'bg-[image:var(--grad-brand)] text-white shadow-[0_8px_16px_-8px_rgba(106,43,234,0.6)]'
-                : 'bg-white/75 text-ink-2 border border-white shadow-[0_4px_12px_-8px_rgba(70,40,160,0.35)] hover:text-brand-700'
+                : 'bg-white/75 text-ink-2 shadow-[0_4px_12px_-8px_rgba(70,40,160,0.35)] hover:text-brand-700'
             }`}
           >
             {o.label}

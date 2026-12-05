@@ -12,16 +12,16 @@ export const metadata = {
 export default function TermsPage() {
   return (
     <div className="min-h-screen px-4 sm:px-6 lg:px-8 pb-16" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
-      <div className="max-w-3xl mx-auto">
+      <div className="mx-auto w-full max-w-[1400px]">
         <div className="flex items-center justify-between py-2">
           <Link href="/?home" aria-label="PGPass home" className="press">
-            <span className="inline-flex items-center rounded-full bg-white/70 border border-white px-3.5 py-2 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
+            <span className="inline-flex items-center rounded-full bg-white/70 px-3.5 py-2 shadow-[0_10px_24px_-14px_rgba(70,40,160,0.45)]">
               <Logo size={32} />
             </span>
           </Link>
           <Link
             href="/?home"
-            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/80 border border-white px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
+            className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white/80 px-4 text-[13px] font-bold text-ink-2 shadow-[0_8px_18px_-10px_rgba(70,40,160,0.4)] hover:text-brand-700 press"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Home</span>

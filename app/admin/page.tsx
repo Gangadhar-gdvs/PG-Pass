@@ -126,7 +126,7 @@ function OverviewBody() {
             {['All PGs at a glance', 'Complete control', 'Real-time updates'].map((item) => (
               <li
                 key={item}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/60 px-2.5 py-0.5 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.35)]"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/60 px-2.5 py-0.5 shadow-[0_6px_14px_-10px_rgba(70,40,160,0.35)]"
               >
                 <Check className="h-3.5 w-3.5 text-brand" strokeWidth={2.8} aria-hidden="true" />
                 <span>{item}</span>

@@ -8,7 +8,7 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
  * Frosted glass card — the primary surface of the reference design.
  *  - default  : glass (white → translucent) with lavender depth
  *  - elevated : same, floating higher
- *  - flat     : solid white, hairline border (dense data)
+ *  - flat     : solid white, no border (dense data)
  *  - muted    : lilac inset well (nested inside another card)
  */
 export function Card({

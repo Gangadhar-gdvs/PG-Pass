@@ -232,7 +232,7 @@ export function BottomTabBar({
     <div className="md:hidden fixed inset-0 z-50 overscroll-none" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 touch-none bg-[#1A1458]/35 backdrop-blur-[3px] animate-fade" onClick={onClose} />
       <div
-        className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-[30px] border border-white bg-[linear-gradient(180deg,#F9F6FF_0%,#F0EAFF_100%)] px-4 pt-2.5 shadow-[0_-20px_60px_-20px_rgba(40,20,120,0.5)] animate-sheet"
+        className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-[30px] bg-[linear-gradient(180deg,#F9F6FF_0%,#F0EAFF_100%)] px-4 pt-2.5 shadow-[0_-20px_60px_-20px_rgba(40,20,120,0.5)] animate-sheet"
         style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
       >
         <div aria-hidden className="pointer-events-none absolute -top-16 -right-10 h-44 w-44 rounded-full bg-[#C9B0FF]/40 blur-3xl" />
