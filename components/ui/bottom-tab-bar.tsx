@@ -52,6 +52,16 @@ export function BottomTabBar({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  // A route change always closes the sheets. Grid items close them on tap, but
+  // a link in the menu's `footer` (e.g. "My Profile") did not: the sheet stayed
+  // open over the new page and kept it scroll-locked. (Adjust-during-render, not
+  // an effect.)
+  const [sheetPath, setSheetPath] = useState(pathname);
+  if (pathname !== sheetPath) {
+    setSheetPath(pathname);
+    setMenuOpen(false);
+    setQuickOpen(false);
+  }
   // While the Menu / quick-action sheet is open the page behind must not scroll
   // (it did: only the sheet was on top, nothing locked the page).
   const sheetOpen = menuOpen || quickOpen;
@@ -302,7 +312,17 @@ export function BottomTabBar({
           () => setMenuOpen(false),
           <>
             {sheetGrid(more, () => setMenuOpen(false))}
-            {footer && <div className="mt-4 border-t border-white/80 pt-4">{footer}</div>}
+            {footer && (
+              // Close at once when a footer link is tapped (same as grid items).
+              <div
+                className="mt-4 border-t border-white/80 pt-4"
+                onClickCapture={(e) => {
+                  if ((e.target as HTMLElement).closest('a[href]')) setMenuOpen(false);
+                }}
+              >
+                {footer}
+              </div>
+            )}
           </>
         )}
 

@@ -1,9 +1,10 @@
 import 'server-only';
-import { adminDb } from '../firebase-admin';
+import { adminAuth, adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { recordEvent } from './systemLogs.service';
 import { invalidatePgFeatures } from '../auth/entitlements';
-import { ALL_PG_FEATURES } from '@/lib/constants/permissions';
+import { clearActiveSession } from '../auth/sessionRegistry';
+import { ALL_PG_FEATURES, PG_FEATURES } from '@/lib/constants/permissions';
 import { Timestamp } from 'firebase-admin/firestore';
 
 /**
@@ -50,6 +51,18 @@ export class AdminPgService {
       .catch(() => {});
 
     invalidatePgFeatures(ownerId);
+
+    // Staff delegation switched OFF → end the PG's staff sessions now (same as
+    // suspending a PG); every staff request is refused from here on anyway.
+    if (feature === PG_FEATURES.STAFF && !enabled) {
+      const staffSnap = await adminDb.collection('staff').where('ownerId', '==', ownerId).limit(100).get();
+      await Promise.all(
+        staffSnap.docs.map(async (d) => {
+          await adminAuth.revokeRefreshTokens(d.id).catch(() => {});
+          await clearActiveSession('staff', d.id).catch(() => {});
+        })
+      );
+    }
 
     await recordEvent({
       category: 'account',

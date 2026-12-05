@@ -60,6 +60,30 @@ async function clearCollections(): Promise<void> {
   }
 }
 
+/**
+ * Accounts the flows themselves create (staff invites, a second admin). Removed
+ * on every seed so the suite can run again against the same emulator — the
+ * staff invite rightly refuses an email that already has a PGPass account.
+ */
+const FLOW_CREATED_EMAILS = [
+  'bwarden@pgpass.mock',
+  'bwarden2@pgpass.mock',
+  'second@pgpass.mock',
+  'staffadmin@pgpass.mock',
+];
+
+async function removeFlowCreatedUsers(): Promise<void> {
+  for (const email of FLOW_CREATED_EMAILS) {
+    const u = await adminAuth.getUserByEmail(email).catch(() => null);
+    if (u) {
+      await adminAuth.deleteUser(u.uid).catch(() => {});
+      await Promise.all(
+        ['staff', 'admin_users', 'residents', 'owners'].map((c) => adminDb.collection(c).doc(u.uid).delete().catch(() => {}))
+      );
+    }
+  }
+}
+
 /** Create (or reset) the Auth users with their custom claims. */
 async function seedAuthUsers(): Promise<void> {
   for (const u of users) {
@@ -93,6 +117,7 @@ async function seedFirestore(): Promise<void> {
 export async function seed(): Promise<{ users: number; docs: number }> {
   assertEmulator();
   await clearCollections();
+  await removeFlowCreatedUsers();
   await seedAuthUsers();
   await seedFirestore();
   return { users: users.length, docs: docs.length };

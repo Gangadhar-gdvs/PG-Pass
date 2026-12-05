@@ -255,7 +255,9 @@ export default function OwnerDashboardPage() {
       ? [owner.area, owner.city].filter(Boolean).join(', ') || 'Live occupancy & automated rent settlement'
       : [owner.pgName, heroArea].filter(Boolean).join(', ') || owner.pgName;
   // Active residents (the live feed is capped at 100 → show "100+").
-  const residentCount = `${tenants.length}${tenants.length >= 100 ? '+' : ''}`;
+  // People living here now — moved-out residents stay in the list as history only.
+  const livingCount = tenants.filter((t) => !t.moveOutDate).length;
+  const residentCount = `${livingCount}${tenants.length >= 100 ? '+' : ''}`;
   const anyVacant = (summary?.vacantBeds ?? 0) > 0 || beds.some((b) => b.status === 'vacant');
 
   // Adding a resident happens on Rooms & Beds, filtered to free beds.
@@ -304,9 +306,10 @@ export default function OwnerDashboardPage() {
         title="Welcome back,"
         highlight={heroName}
         meta={
-          <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white/85">
-            <MapPin className="h-4 w-4 shrink-0" />
-            <span className="truncate">{heroPlace}</span>
+          <span className="flex min-w-0 max-w-full items-start gap-1.5 text-[13px] font-medium leading-snug text-white/85">
+            <MapPin className="mt-px h-4 w-4 shrink-0" />
+            {/* Wraps (max 2 lines) inside the text column instead of running under the art. */}
+            <span className="min-w-0 line-clamp-2 break-words">{heroPlace}</span>
           </span>
         }
       >

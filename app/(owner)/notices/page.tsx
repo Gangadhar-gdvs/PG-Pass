@@ -20,7 +20,9 @@ import { formatDateIN, errorMessage, tsToDate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
 export default function OwnerNoticesPage() {
-  const { ownerId } = useOwnerSession();
+  const { ownerId, selectedPropertyId } = useOwnerSession();
+  // Notices belong to the PG picked in the property switcher.
+  const propertyId = selectedPropertyId || ownerId || undefined;
   const [askConfirm, confirmDialog] = useConfirm();
   const [showForm, setShowForm] = useState(false);
 
@@ -35,8 +37,11 @@ export default function OwnerNoticesPage() {
   // Loads through the shared hook so a failed load shows an error + Retry instead
   // of a silently-empty notices page.
   const { data, loading, error, reload } = useAsyncData(
-    () => fetchJson<{ notices?: Notice[] }>('/api/notices'),
-    [ownerId],
+    () =>
+      fetchJson<{ notices?: Notice[] }>(
+        `/api/notices${propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : ''}`
+      ),
+    [ownerId, propertyId],
     { enabled: !!ownerId }
   );
   const load = () => {
@@ -52,7 +57,7 @@ export default function OwnerNoticesPage() {
     }
     setPosting(true);
     try {
-      await apiPost('/api/notices', { title: title.trim(), body: body.trim(), audience, pinned });
+      await apiPost('/api/notices', { title: title.trim(), body: body.trim(), audience, pinned, propertyId });
       toast.success('Notice published');
       setTitle('');
       setBody('');

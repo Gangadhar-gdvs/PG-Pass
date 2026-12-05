@@ -22,7 +22,8 @@ const TENANCY: readonly StaffPermission[] = [P.MANAGE_TENANTS, P.COLLECT_RENT];
  * permissions ([] = any active staff). Lists must filter ownerId, limit ≤ 100.
  */
 export const OWNER_SCOPED: Readonly<Record<string, readonly StaffPermission[]>> = {
-  beds: [],
+  // Beds carry a resident snapshot (name + phone) — see bedPerms() in firestore.rules.
+  beds: [P.MANAGE_TENANTS, P.COLLECT_RENT, P.MANAGE_BEDS, P.MANAGE_GUESTS],
   properties: [],
   staff_ratings: [],
   tenants: TENANCY,

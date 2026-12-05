@@ -1,3 +1,5 @@
+import { PG_FEATURES } from '@/lib/constants/permissions';
+import { pgFeatureEnabled } from '@/lib/server/auth/entitlements';
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
@@ -28,6 +30,11 @@ export const PATCH = withErrorHandler(
         }
 
         const validated = updateStaffSchema.parse(body);
+        // Turning staff back ON needs staff delegation enabled for the PG;
+        // suspending stays possible so an owner can always lock staff out.
+        if (validated.status === 'active' && !(await pgFeatureEnabled(ownerId, PG_FEATURES.STAFF))) {
+          throw new AppError(403, 'Staff access is turned off for your PG', 'FEATURE_DISABLED');
+        }
         const updated = await staffService.updateStaffStatus(
           staffUid,
           ownerId,
@@ -74,7 +81,7 @@ export const PUT = withErrorHandler(
       },
       { tier: 'standard' }
     ),
-    { roles: ['owner'] }
+    { roles: ['owner'], feature: PG_FEATURES.STAFF }
   )
 );
 

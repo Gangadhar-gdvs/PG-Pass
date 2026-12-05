@@ -1,7 +1,7 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
 import type { Owner, Bed, Tenant, RentRecord, Timestampish } from '@/types';
-import { getCurrentPeriod } from '@/lib/utils';
+import { getCurrentPeriod, tsToDate } from '@/lib/utils';
 import { ACCOUNT_STATUS, BED_STATUS, RENT_STATUS } from '@/lib/constants/status';
 import { summaryService } from './summary.service';
 
@@ -42,7 +42,7 @@ export interface SuperAdminPgOverview {
   /** Non-vacant beds (occupied, guest, maintenance) — same rule as the owner dashboard. */
   occupiedBeds: number;
   vacantBeds: number;
-  /** Non-deleted resident records (current + moved-out history). */
+  /** Residents living there now (not deleted, not moved out). */
   tenantsCount: number;
   /** Monthly rent across every bed (₹). */
   totalRevenuePotential: number;
@@ -81,18 +81,21 @@ async function getPlatformTotalsFromAggregations(): Promise<{
   platformTotalResidents: number;
 }> {
   const beds = () => adminDb.collection('beds').where('deletedAt', '==', null);
-  const [ownersAgg, bedsAgg, vacantAgg, tenantsAgg] = await Promise.all([
+  const liveTenants = () => adminDb.collection('tenants').where('deletedAt', '==', null);
+  const [ownersAgg, bedsAgg, vacantAgg, tenantsAgg, movedOutAgg] = await Promise.all([
     adminDb.collection('owners').where('accountStatus', '==', ACCOUNT_STATUS.ACTIVE).count().get(),
     beds().count().get(),
     beds().where('status', '==', BED_STATUS.VACANT).count().get(),
-    adminDb.collection('tenants').where('deletedAt', '==', null).count().get(),
+    liveTenants().count().get(),
+    liveTenants().where('moveOutDate', '>', '').count().get(),
   ]);
   const platformTotalBeds = bedsAgg.data().count;
   return {
     platformTotalPgs: ownersAgg.data().count,
     platformTotalBeds,
     platformOccupiedBeds: Math.max(0, platformTotalBeds - vacantAgg.data().count),
-    platformTotalResidents: tenantsAgg.data().count,
+    // "Active Residents" = living somewhere now (moved-out history excluded).
+    platformTotalResidents: Math.max(0, tenantsAgg.data().count - movedOutAgg.data().count),
   };
 }
 
@@ -119,6 +122,11 @@ export function toAdminOwner(raw: Record<string, unknown> & { id: string }): { o
     pgAddress: str(raw.pgAddress),
     upiId: str(raw.upiId),
   } as Owner;
+  // A Firestore Timestamp serializes to `{_seconds,…}`, which the browser's date
+  // helpers can't read — send the plan end date as ISO for the plan badge.
+  const planEnds = tsToDate(raw.subscriptionExpiresAt as Timestampish | null | undefined);
+  if (planEnds) owner.subscriptionExpiresAt = planEnds.toISOString();
+  else delete owner.subscriptionExpiresAt;
   return { owner, setupPending: !owner.pgName.trim() };
 }
 
@@ -129,14 +137,12 @@ export function toAdminOwner(raw: Record<string, unknown> & { id: string }): { o
  * resident, bill and staff doc (the old ~3k-reads-per-load cliff, audit F5).
  */
 async function getPgCounts(owner: Owner): Promise<SuperAdminPgOverview> {
-  const [summary, tenantsAgg] = await Promise.all([
+  const live = () => adminDb.collection('tenants').where('ownerId', '==', owner.id).where('deletedAt', '==', null);
+  const [summary, tenantsAgg, movedOutAgg] = await Promise.all([
     summaryService.getOwnerSummary(owner.id),
-    adminDb
-      .collection('tenants')
-      .where('ownerId', '==', owner.id)
-      .where('deletedAt', '==', null)
-      .count()
-      .get(),
+    live().count().get(),
+    // Moved out = has a move-out date (same rule as the PG page's resident list).
+    live().where('moveOutDate', '>', '').count().get(),
   ]);
   return {
     owner,
@@ -144,7 +150,7 @@ async function getPgCounts(owner: Owner): Promise<SuperAdminPgOverview> {
     totalBeds: summary.totalBeds,
     occupiedBeds: summary.occupiedBeds,
     vacantBeds: summary.vacantBeds,
-    tenantsCount: tenantsAgg.data().count,
+    tenantsCount: Math.max(0, tenantsAgg.data().count - movedOutAgg.data().count),
     totalRevenuePotential: summary.monthlyPotential,
     occupiedPotential: summary.occupiedPotential,
     paidRecords: summary.paidRecords,

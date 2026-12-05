@@ -731,7 +731,7 @@ audit doc; summary here so nothing is left silently open.
 - 🟢 **P2/P3** ~35 items (DTOs, PIN-lockout race, photo quota, analytics accuracy, deposits, cron gating +
   365-day retention, landing pass lookup, discover case-insensitive city + error state, admin-host matching,
   admin overview join (closes the ⚪ item above), UX states/confirmations/error boundaries, bell read cost).
-- 🟡 **Plan expiry enforcement** — needs an owner decision (grace period, reminder, staff above free limit).
+- 🟢 **Plan expiry enforcement** — decided + built 5 Dec 2026: reminders 7 days / 1 day before, 7 days' grace, then Free limits (nothing deleted). See `docs/AUDIT-2026-12-05.md`.
 - ⚪ Deferred (architectural, fine at current scale): admin overview full-list reads, Gmail fan-out token
   caching, nightly full-tenant rescan, per-request duplicate auth reads, analytics `sum()` aggregates (need
   indexes deployed first), bundle splitting, bulk-confirm batching, presigned-PUT size signing, properties-per-plan
@@ -935,7 +935,7 @@ shipped since; two statements were false.
 - 🟢 **False promise fixed — retention:** privacy said soft-deleted residents are purged after the
   7-day undo. Real behaviour: 7-day undo, permanent purge 365 days after deletion
   (`RETENTION_TENANT_DAYS`).
-- 🟡 **False promise removed — photos:** privacy (and `data-inventory.md`) said move-in/out photos are
+- 🟢 (decided 5 Dec 2026: photos are deleted with the resident record, 365 days after deletion — built in the nightly cleanup) **False promise removed — photos:** privacy (and `data-inventory.md`) said move-in/out photos are
   deleted 90 days after checkout. Nothing does this: `PHOTO_RETENTION_DAYS` is unused and
   `photosService.deletePhoto` has no caller, so private photos/payment screenshots are kept
   indefinitely (even after the tenant doc is purged). The policy now says "kept with the stay record,
@@ -966,6 +966,63 @@ shipped since; two statements were false.
 - ⚪ Not verified from code (project config): Firestore location `asia-south1` stated in the policy —
   confirm in the Firebase console. Not added (legal choices for the owner): a liability cap and a
   minimum age for resident accounts.
+
+## App tour (`npm run tour`) + what it found (5 Dec 2026)
+
+Added `tour/` + `scripts/app-tour.mjs` + `playwright.tour.config.ts`: one command starts the
+emulators and the app if needed, seeds a realistic two-PG dataset (`tour/data.ts`, real-calendar
+dates, Indian names, 12-digit UTRs, real vendors, `example.com` emails, `tour-*` ids only), and
+drives Chrome with a visible cursor through every panel, menu page, link and main flow, plus a
+phone-size pass. Results in `tour-results/summary.md` + HTML report (videos when Playwright's
+ffmpeg is installed). Docs: `tour/README.md`.
+
+- 🟢 **Phone Menu → "My Profile" left the page scroll-locked** (`components/ui/bottom-tab-bar.tsx`):
+  grid items closed the sheet on tap but links in the sheet's `footer` didn't, so the Menu stayed
+  open over the profile page and the page couldn't scroll. Footer link taps now close the sheet,
+  and any route change closes both sheets (adjust-during-render).
+- 🟢 Resident sign-up labelled the phone field "Phone (links you to your PG)" / "Phone (PG link)" —
+  wrong since phones stopped linking stays (P0-1). Now "Mobile number"; stale comment in
+  `app/api/resident/link/route.ts` fixed.
+- 🟢 Admin → Upgrade Requests cards showed only a truncated owner id. They now show the **owner's
+  name and PG name**, the owner id, an "Open PG" link and the request date. The GET route returned
+  raw `subscription_requests` rows straight from a route-level query; it now calls
+  `subscriptionsService.listForAdmin()`, an explicit DTO with the owners resolved in one batched
+  `getAll` (no UPI / session fields; a deleted owner reads as "Unknown owner"). Tests:
+  `tests/unit/adminUpgrades.test.ts`; the tour checks the card.
+- 🟢 The admin console never showed an owner's **plan**. Now: PG directory rows show a plan pill
+  (Free grey · Growth violet · Pro amber · red when a paid plan has expired), `beds used / plan
+  limit`, and "Ends in N days" / "Expired dd/mm/yyyy" when it needs attention; searching "growth" or
+  "free plan" filters by plan. The PG page shows the pill in its header and a Plan tile (beds used
+  of the limit — red when over — and "Until dd/mm/yyyy"). `toAdminOwner` now sends
+  `subscriptionExpiresAt` as ISO — a raw Admin-SDK Timestamp reached the browser as `{_seconds}`,
+  which `tsToDate` can't read. Shared helper `components/admin/PlanBadge.tsx`; tests in
+  `tests/unit/adminPlan.test.ts`; the tour checks both screens. Expiry is shown, still not
+  enforced (open decision P1-10).
+- 🟢 Tour runner: the app's log was written inside the project (`tour-results/logs`), which the dev
+  server watches → a rebuild/reload loop on cold starts ("Checking admin credentials…" forever).
+  Logs now go to `node_modules/.cache/pgpass-tour/logs`.
+- Runner pitfall fixed during build-out: servers started with `--keep` wrote logs into a pipe to the
+  exiting runner and hung; they now write straight to `tour-results/logs/*.log`.
+
+## Workflow audit (5 Dec 2026) — see `docs/AUDIT-2026-12-05.md`
+
+Phase 1 fixed every open item already in the docs; Phase 2 audited every flow module by module
+(no sub-agents). Highlights (all 🟢, details + tests in the audit doc):
+- Security: open redirect on `/login?from=`; maintenance-only staff could read every resident's name +
+  phone through bed data; owner/staff docs (session ids, Gmail token) readable across accounts; any
+  admin claim could read all support chats; pass PIN in a URL query; staff-delegation switch unenforced;
+  staff of inactive accounts/PGs could sign in.
+- Money: a rent agreed at move-in was used only for the first bill (later bills used the bed price);
+  monthly expense totals stopped at 100 entries; one UTR could pay for two plan upgrades.
+- Messaging: notices went to moved-out residents and to residents of the owner's other PGs; a relative
+  push link made FCM reject sends and the sender then deleted every device token; push tokens survived
+  logout.
+- Counts / UI: moved-out residents counted as active (admin + owner Home + Residents); Home hero overlap
+  on phones; reopened tasks kept "completed by"; admins couldn't reject upgrade requests and owners never
+  saw a request's status.
+- Decisions (5 Dec): plan expiry → reminders, 7-day grace, Free limits; private photos → deleted with the
+  resident record.
+- Deploy: rules + 3 new composite indexes (runbook §4).
 
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).

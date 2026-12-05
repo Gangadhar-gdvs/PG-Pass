@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useOwnerSession } from '@/hooks/useOwner';
+import { loadAllBeds } from '@/lib/client/beds';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
@@ -429,7 +430,15 @@ export function PropertySetupWizard({
 
       // Room numbers already in use (add mode) are skipped, so new rooms are
       // really added instead of colliding with — and being kept as — old ones.
-      const takenRooms = new Set((existingBeds ?? []).filter((b) => !b.deletedAt).map((b) => b.roomNumber));
+      // The live grid holds only the first 100 beds, so on a bigger PG load
+      // every bed of this property first (otherwise new rooms could reuse a
+      // number that's already taken further down the list).
+      const propertyOf = (b: Bed) => b.propertyId || ownerId;
+      const targetProperty = targetPropertyId || ownerId;
+      const known = addMode && (existingBeds?.length ?? 0) >= 100 ? await loadAllBeds() : existingBeds ?? [];
+      const takenRooms = new Set(
+        known.filter((b) => !b.deletedAt && propertyOf(b) === targetProperty).map((b) => b.roomNumber)
+      );
       floors.forEach((fl) => {
         activeFormatsList.forEach((fmt) => {
           const roomCount = fl.roomCounts[fmt.sharing] || 0;

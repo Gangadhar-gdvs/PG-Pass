@@ -27,6 +27,7 @@ today and must be updated with every change they cover.
 - **Which API route does X, and who may call it** → architecture-spec §6.
 - **Adding an owner page** → architecture-spec §11 (proxy prefix, nav, staff page access) + design-system §5.
 - **Adding a collection** → architecture-spec §11 (index, rule, rules-test classification, backup lists).
+- **Clicking through the whole app on realistic mock data** → `tour/README.md` (`npm run tour`).
 - **Releasing** → runbook §4.
 - **A user reports a problem** → runbook §5, then ISSUES.md.
 

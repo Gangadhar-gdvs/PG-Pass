@@ -207,6 +207,23 @@ Run on staging first, then production. Nothing here is automatic.
    owner Join Requests → accept → chat → confirm room; resident sees the stay on
    Home; admin login (no error flash) → PGs, Residents, System Logs → Inspect.
 
+### One-time notes for the 5 Dec 2026 release
+
+- **Deploy rules AND indexes**: rules changed (owner/staff docs own-only, beds
+  need a residents/beds permission, staff-delegation switch, per-admin
+  permissions for support chats / upgrade requests / audit log). New composite
+  indexes: `tenants(ownerId, deletedAt, moveOutDate)`, `tenants(deletedAt,
+  moveOutDate)`, `expenses(ownerId, period, deletedAt, amountPaise)`. Wait until
+  they finish building (admin counts and the expense total fall back / error
+  until then).
+- **Plan expiry is now enforced** by the nightly metrics job: reminders 7 days
+  and 1 day before, 7 days' grace, then Free limits. Paid owners whose plan
+  already ended more than 7 days ago move to Free on the first run — check
+  Admin → PG Directory for "expired" plans before deploying and renew any that
+  were paid outside the app.
+- **Private photos** of residents deleted 365+ days ago are now deleted by the
+  nightly cleanup (with the resident record).
+
 ### One-time notes for the 1–4 Dec 2026 release
 
 - **Residents must link existing stays once.** Stays are now linked to a

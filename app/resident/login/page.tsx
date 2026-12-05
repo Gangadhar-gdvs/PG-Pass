@@ -371,7 +371,7 @@ function ResidentLoginInner() {
 
             <form onSubmit={handleCompleteGoogleSignup} noValidate className="space-y-3">
               <Input label="Your name" leading={<User />} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} className="!h-11" required />
-              <PhoneInput label="Phone (links you to your PG)" value={phone} onChange={setPhone} disabled={busy} compact />
+              <PhoneInput label="Mobile number" value={phone} onChange={setPhone} disabled={busy} compact />
               <Button type="submit" variant="solid" size="full" loading={busy} className="!h-11 text-[14.5px]">
                 Complete Sign Up
                 {!busy && <ArrowRight className="h-4 w-4" />}
@@ -463,7 +463,7 @@ function ResidentLoginInner() {
                       required
                     />
                     <PhoneInput
-                      label="Phone (PG link)"
+                      label="Mobile number"
                       value={phone}
                       onChange={setPhone}
                       disabled={busy}

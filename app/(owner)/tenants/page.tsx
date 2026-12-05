@@ -82,6 +82,9 @@ export default function TenantsPage() {
   // The live directory listener is capped at 100 residents (rules bound list
   // queries); say so instead of implying "100 total".
   const atListCap = tenants.length >= 100;
+  // Living here now vs moved out (kept in the directory as history).
+  const movedOutCount = tenants.filter((t) => !!t.moveOutDate).length;
+  const livingCount = tenants.length - movedOutCount;
   const { beds } = useBeds(ownerId, propertyFilter);
 
   const [search, setSearch] = useState('');
@@ -250,7 +253,9 @@ export default function TenantsPage() {
         subtitle={
           atListCap
             ? 'Active leaseholders, private portal URLs, and deposit ledger (showing the first 100 residents).'
-            : `Active leaseholders, private portal URLs, and deposit ledger (${tenants.length} total).`
+            : `Active leaseholders, private portal URLs, and deposit ledger (${livingCount} living here${
+                movedOutCount ? ` · ${movedOutCount} moved out` : ''
+              }).`
         }
         actions={
           canExport ? (
@@ -277,7 +282,13 @@ export default function TenantsPage() {
         <StatGridSkeleton count={4} />
       ) : !error ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger">
-          <StatTile icon="users" tint="violet" label="Residents" value={tenants.length} />
+          <StatTile
+            icon="users"
+            tint="violet"
+            label="Residents"
+            value={livingCount}
+            caption={movedOutCount ? `${movedOutCount} moved out` : undefined}
+          />
           <StatTile icon="bed" tint="sky" label="Vacant Beds" value={vacantBeds} />
           <StatTile icon="wallet" tint="mint" label="Deposits Held" value={formatCurrency(depositsHeld)} />
           <StatTile icon="check" tint="peach" label="Portal Links Ready" value={portalReady} />

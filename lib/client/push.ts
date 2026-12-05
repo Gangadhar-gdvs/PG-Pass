@@ -102,6 +102,37 @@ export async function disablePush(): Promise<void> {
 }
 
 /**
+ * Logout: stop this device receiving the signed-out account's pushes. The token
+ * is detached from the account while the session is still valid (call BEFORE
+ * ending the session). Time-boxed so a slow FCM call never delays logout.
+ */
+export async function detachPushOnLogout(): Promise<void> {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  await Promise.race([disablePush(), new Promise<void>((resolve) => setTimeout(resolve, 3000))]);
+}
+
+/**
+ * Sign-in / app open: if this browser already allows notifications, (re)attach
+ * its token to the account signed in NOW. Logout detaches it, so without this a
+ * shared device would show "Notifications on" but deliver nothing. Never prompts
+ * (only runs when permission is already granted) and never toasts.
+ */
+export async function resyncPush(): Promise<void> {
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if (!(await pushSupported())) return;
+    const swReg = await fcmRegistration();
+    const token = await getToken(messaging(), {
+      vapidKey: VAPID_KEY,
+      serviceWorkerRegistration: swReg || undefined,
+    }).catch(() => null);
+    if (token) await apiPost('/api/push/subscribe', { token, platform: navigator.userAgent.slice(0, 180) });
+  } catch {
+    /* best-effort */
+  }
+}
+
+/**
  * Show foreground FCM messages (app open) as an in-app toast, since the OS won't
  * show a system notification while the page is focused. Returns an unsubscribe fn.
  */

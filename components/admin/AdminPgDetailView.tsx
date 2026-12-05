@@ -23,6 +23,7 @@ import { IconTile } from '@/components/brand/Icon3D';
 import { AdminPgFeatures } from './AdminPgFeatures';
 import { AdminPgManage } from './AdminPgManage';
 import { CopyLinkButton } from './AdminMisc';
+import { PlanBadge, planEndText, planOf } from './PlanBadge';
 import { useAdmin, AdminGate, AdminNoAccess } from './AdminContext';
 import { adminHref, isPathBasedAdmin } from './adminHref';
 import { BED_STATUS_STYLE, type AdminPgDetail, type AdminPgResident } from './adminTypes';
@@ -57,6 +58,8 @@ function PgDetail({ ownerId }: { ownerId: string }) {
   );
   const [askConfirm, confirmDialogEl] = useConfirm();
   const [statusBusy, setStatusBusy] = useState(false);
+  // "Now" for the plan end date, read once (no clock reads during render).
+  const [now] = useState(() => Date.now());
 
   const back = { href: adminHref('/pgs'), label: 'Back to PG directory' };
 
@@ -107,6 +110,9 @@ function PgDetail({ ownerId }: { ownerId: string }) {
   const { owner, summary, beds, residents, staff, history } = data;
   const title = owner.pgName?.trim() || 'Setup pending';
   const suspended = owner.accountStatus === 'suspended';
+  const plan = planOf(owner, now);
+  const planEnd = planEndText(plan);
+  const overBedLimit = summary.totalBeds > plan.maxBeds;
 
   const toggleAccountStatus = async () => {
     const next = suspended ? 'active' : 'suspended';
@@ -255,6 +261,7 @@ function PgDetail({ ownerId }: { ownerId: string }) {
                 <Badge variant={suspended ? 'danger' : 'paid'} dot>
                   {suspended ? 'Suspended' : 'Active'}
                 </Badge>
+                {!data.setupPending && <PlanBadge plan={plan} />}
               </div>
               <p className="mt-1 text-[13px] font-medium leading-relaxed text-ink-2">
                 Owner: {owner.name || '—'} · Phone: <span className="font-mono-numbers">{owner.phone || '—'}</span>
@@ -277,7 +284,7 @@ function PgDetail({ ownerId }: { ownerId: string }) {
           )}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:max-w-md">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:max-w-2xl sm:grid-cols-3">
           <div className="well px-3.5 py-2.5">
             <span className="block text-xs font-semibold text-muted">{rentLabel}</span>
             <span className="block text-base font-extrabold text-ink font-mono-numbers">{rentValue}</span>
@@ -287,6 +294,24 @@ function PgDetail({ ownerId }: { ownerId: string }) {
             <span className="block text-base font-extrabold text-success-ink font-mono-numbers">
               {summary.occupiedBeds} / {summary.totalBeds}
             </span>
+          </div>
+          <div className="well col-span-2 px-3.5 py-2.5 sm:col-span-1" aria-label="Subscription plan">
+            <span className="block text-xs font-semibold text-muted">Plan</span>
+            <span className="block text-base font-extrabold text-ink">
+              {plan.label}
+              <span className={`ml-1.5 text-xs font-semibold ${overBedLimit ? 'text-danger-ink' : 'text-muted'} font-mono-numbers`}>
+                {summary.totalBeds} of {plan.maxBeds} beds
+              </span>
+            </span>
+            {planEnd && (
+              <span
+                className={`block text-xs font-semibold ${
+                  plan.expired ? 'text-danger-ink' : plan.daysLeft !== null && plan.daysLeft <= 7 ? 'text-warning-ink' : 'text-muted'
+                }`}
+              >
+                {planEnd}
+              </span>
+            )}
           </div>
         </div>
       </section>

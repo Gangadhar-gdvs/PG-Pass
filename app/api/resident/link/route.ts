@@ -9,7 +9,7 @@ import { residentsService } from '@/lib/server/services/residents.service';
  * Link a PG stay to the signed-in resident account. The resident proves the
  * stay is theirs with the pass their PG sent (link or token) + the 4-digit PIN
  * — the same proof the pass page uses, with its lockout. Only after this does
- * the account see that stay (and any other stay under the same phone).
+ * the account see that stay (each stay is linked on its own; never by phone).
  */
 const linkSchema = z.object({
   // Accept the token itself or the whole pass link (…/t/<token>).

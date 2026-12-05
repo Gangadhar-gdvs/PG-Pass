@@ -362,6 +362,30 @@ export class PhotosService {
     return { success: true };
   }
 
+  /**
+   * Retention (decision 5 Dec 2026): when a resident's record is permanently
+   * removed (365 days after the owner deleted it), their private photos go with
+   * it — move-in/out evidence, ID proof, payment screenshots, issue photos.
+   * The stored FILE is deleted first, then its record, so a storage failure
+   * leaves the record in place to retry next night (never an untracked file).
+   */
+  async purgeTenantPhotos(tenantId: string): Promise<{ deleted: number; remaining: number }> {
+    const snap = await adminDb.collection('movein_photos').where('tenantId', '==', tenantId).limit(500).get();
+    let deleted = 0;
+    let remaining = 0;
+    for (const d of snap.docs) {
+      const key = d.data().objectKey as string | undefined;
+      try {
+        if (key) await storageProvider.deleteObject(env.B2_BUCKET, key);
+        await d.ref.delete();
+        deleted++;
+      } catch {
+        remaining++;
+      }
+    }
+    return { deleted, remaining };
+  }
+
   // ---------------- PG GALLERY PHOTOS (PUBLIC) ----------------
   // Separate from tenant evidence photos: these are public-read, categorized,
   // and surfaced to prospective residents in discovery.

@@ -520,7 +520,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     if (can('subscriptions.manage')) {
       apiGet<{ requests?: { status?: string }[] }>('/api/admin/subscriptions')
         .then((r) => {
-          if (active) setNavCount('upgrades', (r.requests || []).filter((x) => x.status !== 'approved').length);
+          if (active) setNavCount('upgrades', (r.requests || []).filter((x) => x.status === 'pending').length);
         })
         .catch(() => {});
     }

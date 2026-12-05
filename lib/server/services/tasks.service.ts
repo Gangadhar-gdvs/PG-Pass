@@ -3,7 +3,7 @@ import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { StaffTask, StaffTaskStatus } from '@/types';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
-import { Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 
 export class TasksService {
   /** Owner creates/assigns a task. */
@@ -78,16 +78,17 @@ export class TasksService {
     if (data.ownerId !== ownerId) throw new AppError(403, 'Unauthorized');
 
     const now = Timestamp.now();
-    const update: Partial<StaffTask> = { status, updatedAt: now };
     if (status === 'done') {
-      update.completedBy = actorUid;
-      update.completedAt = now;
-    } else {
-      update.completedBy = undefined;
-      update.completedAt = null as unknown as undefined;
+      await ref.update({ status, updatedAt: now, completedBy: actorUid, completedAt: now });
+      return { ...data, status, updatedAt: now, completedBy: actorUid, completedAt: now, id: taskId };
     }
-    await ref.update(update);
-    return { ...data, ...update, id: taskId };
+    // Re-opened: really remove who/when completed (an `undefined` value is
+    // silently ignored by the Admin SDK, which left the old "completed by").
+    await ref.update({ status, updatedAt: now, completedBy: FieldValue.delete(), completedAt: FieldValue.delete() });
+    const { completedBy: _by, completedAt: _at, ...rest } = data;
+    void _by;
+    void _at;
+    return { ...rest, status, updatedAt: now, id: taskId };
   }
 
   /** Owner soft-deletes a task. */

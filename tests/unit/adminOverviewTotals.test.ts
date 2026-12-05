@@ -141,6 +141,8 @@ describe('adminOverview.getPlatformOverview live PG & bed counts', () => {
     // Active + deleted tenants
     fakeDb.seed('tenants', 'ten-1', { ownerId: 'owner-active', name: 'Riya', deletedAt: null });
     fakeDb.seed('tenants', 'ten-del', { ownerId: 'owner-active', name: 'Former', deletedAt: '2026-11-01' });
+    // Moved out last month: kept as history, but not an ACTIVE resident.
+    fakeDb.seed('tenants', 'ten-left', { ownerId: 'owner-active', name: 'Yash', deletedAt: null, moveOutDate: '2026-11-28' });
 
     const { getPlatformOverview } = await import('@/lib/server/services/adminOverview.service');
     const overview = await getPlatformOverview(50);
@@ -150,6 +152,7 @@ describe('adminOverview.getPlatformOverview live PG & bed counts', () => {
     expect(overview.platformTotalBeds).toBe(2);
     expect(overview.platformOccupiedBeds).toBe(1);
     expect(overview.platformTotalResidents).toBe(1);
+    expect(overview.allPgs.find((p) => p.owner.id === 'owner-active')?.tenantsCount).toBe(1);
     expect(overview.nextCursor).toBeNull();
   });
 
@@ -167,6 +170,7 @@ describe('adminOverview.getPlatformOverview live PG & bed counts', () => {
     fakeDb.seed('beds', 'b2', { ownerId: 'owner-2', status: 'occupied', deletedAt: null });
     fakeDb.seed('beds', 'b3-del', { ownerId: 'owner-2', status: 'vacant', deletedAt: '2026-11-01' });
     fakeDb.seed('tenants', 't1', { ownerId: 'owner-1', deletedAt: null });
+    fakeDb.seed('tenants', 't1-left', { ownerId: 'owner-2', deletedAt: null, moveOutDate: '2026-11-28' });
 
     const { getPlatformOverview } = await import('@/lib/server/services/adminOverview.service');
     const page1 = await getPlatformOverview(1);

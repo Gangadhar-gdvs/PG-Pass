@@ -291,6 +291,12 @@ export class BedsService {
         }
       }
 
+      // Changing an OCCUPIED bed's rent is how an owner revises that resident's
+      // rent: carry it onto the stay too (bills use the stay's agreed rent).
+      const rentChanged = data.rentAmountPaise !== undefined && data.rentAmountPaise !== bed.rentAmountPaise;
+      const occupantRef = rentChanged && bed.tenantId ? adminDb.collection('tenants').doc(bed.tenantId) : null;
+      const occupant = occupantRef ? await tx.get(occupantRef) : null;
+
       const updatePayload: Partial<Bed> = {
         ...data,
         // Keep the legacy rupee mirror in sync (summary + discovery still read it).
@@ -298,6 +304,14 @@ export class BedsService {
         updatedAt: Timestamp.now(),
       };
       tx.update(ref, updatePayload);
+      const o = occupant?.data();
+      if (occupantRef && o && o.ownerId === ownerId && !o.deletedAt && !o.moveOutDate) {
+        tx.update(occupantRef, {
+          rentAmountPaise: data.rentAmountPaise,
+          monthlyRent: Math.round((data.rentAmountPaise ?? 0) / 100),
+          updatedAt: Timestamp.now(),
+        });
+      }
       merged = { ...bed, ...updatePayload };
     });
     return merged;
@@ -322,6 +336,19 @@ export class BedsService {
       tx.update(ref, { deletedAt: Timestamp.now(), updatedAt: Timestamp.now() });
     });
   }
+}
+
+/**
+ * Beds carry a snapshot of the resident (name + phone). Staff without
+ * residents/rent access (e.g. a maintenance-only warden) get the beds with that
+ * snapshot blanked — the same boundary as the residents list itself.
+ */
+export function redactBedResidents<T extends { tenantName?: string | null; tenantPhone?: string | null }>(
+  beds: T[],
+  canSeeResidents: boolean
+): T[] {
+  if (canSeeResidents) return beds;
+  return beds.map((b) => ({ ...b, tenantName: b.tenantName ? 'Occupied' : null, tenantPhone: null }));
 }
 
 export const bedsService = new BedsService();

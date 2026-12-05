@@ -26,6 +26,7 @@ import {
   type PlatformStats,
   type SuperAdminPgOverview,
 } from '@/components/admin/adminTypes';
+import { PlanBadge, planEndText, planOf } from '@/components/admin/PlanBadge';
 
 type StatusFilter = 'all' | PgDirectoryStatus;
 const STATUS_FILTERS: StatusFilter[] = ['all', 'active', 'setup', 'suspended'];
@@ -71,6 +72,8 @@ function PgDirectory() {
   // Extra pages appended by "Load more" (reset on refresh).
   const [more, setMore] = useState<{ pgs: SuperAdminPgOverview[]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // "Now" for plan end dates, read once (no clock reads during render).
+  const [now] = useState(() => Date.now());
 
   if (denied) return <AdminNoAccess what="the PG directory" permission={ADMIN_PERMISSIONS.PLATFORM_VIEW} />;
 
@@ -99,7 +102,14 @@ function PgDirectory() {
   // Null-safe: an owner doc can predate onboarding (no pgName/name/phone).
   const searched = q
     ? allPgs.filter((pg) =>
-        [pg.owner.pgName, pg.owner.name, pg.owner.phone, pg.owner.email, pg.setupPending ? 'setup pending' : '']
+        [
+          pg.owner.pgName,
+          pg.owner.name,
+          pg.owner.phone,
+          pg.owner.email,
+          pg.setupPending ? 'setup pending' : '',
+          `${planOf(pg.owner, now).label} plan`,
+        ]
           .some((v) => typeof v === 'string' && v.toLowerCase().includes(q))
       )
     : allPgs;
@@ -177,7 +187,7 @@ function PgDirectory() {
             <ul className="grid gap-1 lg:grid-cols-2 lg:gap-x-3">
               {visible.map((pg) => (
                 <li key={pg.owner.id}>
-                  <PgRow pg={pg} />
+                  <PgRow pg={pg} now={now} />
                 </li>
               ))}
             </ul>
@@ -197,8 +207,11 @@ function PgDirectory() {
   );
 }
 
-function PgRow({ pg }: { pg: SuperAdminPgOverview }) {
+function PgRow({ pg, now }: { pg: SuperAdminPgOverview; now: number }) {
   const status = pgStatusOf(pg);
+  const plan = planOf(pg.owner, now);
+  // Only worth a line in the list when it needs attention (ends within a week or already ended).
+  const planNote = plan.paid && plan.daysLeft !== null && plan.daysLeft <= 7 ? planEndText(plan) : '';
   const contact = [pg.owner.name, pg.owner.phone || pg.owner.email].filter(Boolean).join(' · ');
   return (
     <Link
@@ -213,8 +226,12 @@ function PgRow({ pg }: { pg: SuperAdminPgOverview }) {
         <span className="block truncate text-xs font-medium text-muted">
           {contact || 'Owner has not finished onboarding'}
         </span>
-        <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11.5px] font-semibold font-mono-numbers">
-          <span className="text-ink-2">{pg.totalBeds} beds</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] font-semibold font-mono-numbers">
+          {!pg.setupPending && <PlanBadge plan={plan} className="font-sans" />}
+          {planNote && <span className={plan.expired ? 'text-danger-ink' : 'text-warning-ink'}>{planNote}</span>}
+          <span className="text-ink-2">
+            {pg.totalBeds}/{plan.maxBeds} beds
+          </span>
           <span className="text-faint" aria-hidden="true">•</span>
           <span className="text-success-ink">{pg.occupiedBeds} occupied</span>
           <span className="text-faint" aria-hidden="true">•</span>

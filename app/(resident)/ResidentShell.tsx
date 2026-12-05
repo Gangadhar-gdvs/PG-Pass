@@ -39,6 +39,12 @@ export function ResidentShell({
     setTabExpectedUid('resident', uid);
   }, [uid]);
   const { user, logout } = useAuth({ panel: 'resident', slot });
+  // Already allowed notifications on this device? Attach them to THIS account
+  // (logout detaches them, so a shared phone never gets someone else's pushes).
+  React.useEffect(() => {
+    if (!user?.uid) return;
+    void import('@/lib/client/push').then((m) => m.resyncPush());
+  }, [user?.uid]);
   const router = useRouter();
   const pathname = usePathname();
   // A 401 from any API call (expired/revoked session) reloads → server layout

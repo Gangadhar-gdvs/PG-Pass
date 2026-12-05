@@ -70,7 +70,10 @@ export function useBeds(ownerId: string | null, propertyId?: string, initialBeds
       (err) => {
         settled = true;
         clearTimeout(timeout);
-        setError(err.code || 'error');
+        // Staff without residents/beds access can't stream beds live (the docs
+        // carry residents' names + phones). Not an error: they keep the
+        // server's redacted copy from the bootstrap seed.
+        setError(err.code === 'permission-denied' ? null : err.code || 'error');
         setLoading(false);
       }
     );

@@ -38,3 +38,14 @@ export const POST = withErrorHandler(
     { roles: ['owner'] }
   )
 );
+
+/** The owner's latest upgrade request, so the Subscription page can show its status. */
+export const GET = withErrorHandler(
+  withAuth(
+    async (_req: NextRequest, ctx: { auth: AuthContext }) => {
+      const request = await subscriptionsService.latestForOwner(ctx.auth.uid);
+      return NextResponse.json({ request });
+    },
+    { roles: ['owner'] }
+  )
+);

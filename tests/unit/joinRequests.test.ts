@@ -211,3 +211,18 @@ describe('DPDP data export covers join requests, chat, reviews, ratings and noti
     expect(JSON.stringify(out)).not.toContain('Other person');
   });
 });
+
+describe('the agreed rent is stored on the stay', () => {
+  it('confirming a room with a negotiated rent keeps it for every later bill', async () => {
+    const { id } = await J.request({ propertyId: OWNER, residentUid: RES });
+    await J.accept(OWNER, id, OWNER);
+    const { tenant } = await J.confirmRoom(OWNER, id, { ...stayInput(), initialRentAmountPaise: 650000 });
+    expect(db.read('tenants', tenant.id)).toMatchObject({ rentAmountPaise: 650000, monthlyRent: 6500 });
+  });
+  it('without a negotiated rent the bed price is stored', async () => {
+    const { id } = await J.request({ propertyId: OWNER, residentUid: RES });
+    await J.accept(OWNER, id, OWNER);
+    const { tenant } = await J.confirmRoom(OWNER, id, stayInput());
+    expect(db.read('tenants', tenant.id)).toMatchObject({ rentAmountPaise: 700000 });
+  });
+});

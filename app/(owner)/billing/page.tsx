@@ -5,9 +5,9 @@ import { useOwnerSession } from '@/hooks/useOwner';
 import { useBeds } from '@/hooks/useBeds';
 import { PLAN_LIMITS } from '@/lib/constants/limits';
 import { PLAN_TIER, PlanTier } from '@/lib/constants/status';
-import type { Owner } from '@/types';
-import { formatCurrency, errorMessage, ownerPlanTier } from '@/lib/utils';
-import { fetchJson } from '@/hooks/useAsyncData';
+import type { Owner, Timestampish } from '@/types';
+import { formatCurrency, formatDateIN, errorMessage, ownerPlanTier, tsToDate } from '@/lib/utils';
+import { fetchJson, useAsyncData } from '@/hooks/useAsyncData';
 import { apiPost } from '@/lib/client/api';
 import { LoadError } from '@/components/ui/load-error';
 import { generateQrDataUrl } from '@/lib/client/qrcode';
@@ -19,13 +19,23 @@ import { Input, fieldLabelClass } from '@/components/ui/input';
 import { Drawer } from '@/components/ui/drawer';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { CardListSkeleton, PanelSkeleton } from '@/components/ui/skeletons';
-import { PageHeader, SectionCard } from '@/components/ui/dashboard-kit';
+import { InfoBanner, PageHeader, SectionCard } from '@/components/ui/dashboard-kit';
 import { IconBubble } from '@/components/brand/Icon3D';
 import { OwnerOnlyGuard } from '@/components/owner/OwnerOnlyGuard';
+import { planOf } from '@/components/admin/PlanBadge';
 import toast from 'react-hot-toast';
 import { PlanCard, ActiveBadge, CycleOption } from '@/components/owner/billing/BillingCards';
 
 const ADMIN_BILLING_UPI = 'pgpass.billing@icici';
+
+interface UpgradeRequestStatus {
+  requestedPlan: string;
+  billingCycle: 'monthly' | 'yearly';
+  utrReference: string;
+  status: string;
+  notes: string | null;
+  createdAt: string | null;
+}
 
 function BillingPageInner() {
   const { ownerId } = useOwnerSession();
@@ -42,6 +52,15 @@ function BillingPageInner() {
   const [utrInput, setUtrInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  // Latest upgrade request (waiting / not approved) — shown above the quotas.
+  const { data: requestData, reload: reloadRequest } = useAsyncData(
+    () => fetchJson<{ request: UpgradeRequestStatus | null }>('/api/billing/upgrade'),
+    [ownerId]
+  );
+  const lastRequest = requestData?.request ?? null;
+  // "Now" for the plan end date, read once (no clock reads during render).
+  const [now] = useState(() => Date.now());
+  const requestPending = lastRequest?.status === 'pending';
 
   useEffect(() => {
     async function load() {
@@ -99,6 +118,10 @@ function BillingPageInner() {
   const handleUpgradeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlan || selectedPlan === PLAN_TIER.FREE) return;
+    if (requestPending) {
+      toast.error('Your last upgrade request is still waiting for approval.');
+      return;
+    }
 
     const cleanUtr = utrInput.trim().toUpperCase();
     if (cleanUtr.length < 6) {
@@ -118,6 +141,7 @@ function BillingPageInner() {
       toast.success('Upgrade request submitted! Admin will activate your tier shortly.');
       setSelectedPlan(null);
       setUtrInput('');
+      reloadRequest();
     } catch (err: unknown) {
       toast.error(errorMessage(err, 'Submission error'));
     } finally {
@@ -177,6 +201,61 @@ function BillingPageInner() {
           </span>
         }
       />
+
+      {/* Paid plan ending / in its 7-day grace / already moved to Free */}
+      {(() => {
+        if (!profile) return null;
+        const plan = planOf(profile, now);
+        const graceLeft = plan.daysLeft !== null ? plan.daysLeft + 7 : null;
+        if (plan.paid && plan.endsAt && plan.daysLeft !== null && plan.daysLeft >= 0 && plan.daysLeft <= 7) {
+          return (
+            <InfoBanner
+              tone="warning"
+              title={`Your ${plan.label} plan ends on ${formatDateIN(plan.endsAt)}`}
+              description="Renew below to keep your limits without a break."
+            />
+          );
+        }
+        if (plan.paid && plan.expired && graceLeft !== null && graceLeft > 0) {
+          return (
+            <InfoBanner
+              tone="danger"
+              title={`Your ${plan.label} plan ended on ${formatDateIN(plan.endsAt)}`}
+              description={`Renew within ${graceLeft} day${graceLeft === 1 ? '' : 's'} to keep your ${plan.label} limits. After that your account moves to the Free plan — nothing is deleted, but you can't add more than the Free limits.`}
+            />
+          );
+        }
+        const { previousPlan: prev, downgradedAt } = profile as Owner & { previousPlan?: string; downgradedAt?: Timestampish };
+        const downgradedMs = tsToDate(downgradedAt ?? null)?.getTime() ?? 0;
+        if (!plan.paid && prev && now - downgradedMs < 30 * 86_400_000) {
+          return (
+            <InfoBanner
+              tone="info"
+              title={`Your ${prev} plan has ended — you're on the Free plan`}
+              description="Everything you added is kept. To add more beds, staff or photos than the Free limits allow, choose a plan below."
+            />
+          );
+        }
+        return null;
+      })()}
+
+      {/* Status of the latest upgrade request */}
+      {lastRequest?.status === 'pending' && (
+        <InfoBanner
+          tone="info"
+          title={`Your ${lastRequest.requestedPlan} (${lastRequest.billingCycle}) upgrade is waiting for approval`}
+          description={`UPI reference ${lastRequest.utrReference}${
+            lastRequest.createdAt ? ` · sent ${formatDateIN(new Date(lastRequest.createdAt))}` : ''
+          }. We check the payment and activate your new limits — usually within a day.`}
+        />
+      )}
+      {lastRequest?.status === 'rejected' && (
+        <InfoBanner
+          tone="danger"
+          title={`Your ${lastRequest.requestedPlan} upgrade was not approved`}
+          description={`${lastRequest.notes ? `“${lastRequest.notes}” ` : ''}Check the UPI reference (UTR ${lastRequest.utrReference}) and send the request again.`}
+        />
+      )}
 
       {/* Resource Quotas */}
       <SectionCard title="Your Quotas" icon="grid">

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
-import { bedsService } from '@/lib/server/services/beds.service';
+import { bedsService, redactBedResidents } from '@/lib/server/services/beds.service';
+import { getStaffPermissions } from '@/lib/server/auth/entitlements';
 import { updateBedSchema } from '@/lib/validation';
 import { STAFF_PERMISSIONS } from '@/lib/constants/permissions';
 
@@ -15,7 +16,14 @@ export const GET = withErrorHandler(
       const { id } = await ctx.params;
       const ownerId = ctx.auth.ownerId || ctx.auth.uid;
       const bed = await bedsService.getBed(id, ownerId);
-      return NextResponse.json(bed);
+      // Resident name/phone only for owners + staff with residents/rent access.
+      let canSeeResidents = ctx.auth.role !== 'staff';
+      if (!canSeeResidents) {
+        const perms = await getStaffPermissions(ctx.auth.uid);
+        canSeeResidents =
+          perms.includes(STAFF_PERMISSIONS.MANAGE_TENANTS) || perms.includes(STAFF_PERMISSIONS.COLLECT_RENT);
+      }
+      return NextResponse.json(redactBedResidents([bed], canSeeResidents)[0]);
     },
     { roles: ['owner', 'staff'] }
   )

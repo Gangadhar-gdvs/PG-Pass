@@ -7,6 +7,19 @@ service cloud.firestore {
     function isSignedIn() { return request.auth != null; }
     function notSuspended() { return isSignedIn() && (!('suspended' in request.auth.token) || request.auth.token.suspended != true); }
     function isAdmin() { return notSuspended() && ('admin' in request.auth.token && request.auth.token.admin == true); }
+    // An admin holding `perm` (admin_users doc): super admins hold every permission; a
+    // claim-only legacy admin with no admin_users doc is super (same as withAuth); a
+    // suspended admin holds none.
+    function adminPath() { return /databases/$(database)/documents/admin_users/$(request.auth.uid); }
+    function adminHas(perm) {
+      return isAdmin() && (
+        !exists(adminPath()) || (
+          get(adminPath()).data.get('accountStatus', 'active') == 'active'
+          && (get(adminPath()).data.get('role', '') == 'super'
+              || get(adminPath()).data.get('permissions', []).hasAny([perm]))
+        )
+      );
+    }
     function isOwnerUid(ownerId) { return notSuspended() && request.auth.uid == ownerId; }
     function isStaffFor(ownerId) {
       return notSuspended()
@@ -28,11 +41,16 @@ service cloud.firestore {
     function pgActive(ownerId) {
       return !exists(ownerPath(ownerId)) || get(ownerPath(ownerId)).data.get('accountStatus', 'active') == 'active';
     }
+    // Admin's per-PG "Staff delegation" switch (fail-open: on unless explicitly false).
+    function staffDelegationOn(ownerId) {
+      return !exists(ownerPath(ownerId)) || get(ownerPath(ownerId)).data.get('features', {}).get('staff', true) != false;
+    }
     function isActiveStaffFor(ownerId) {
       return isStaffFor(ownerId)
         && staffProfile().ownerId == ownerId
         && staffProfile().get('accountStatus', 'active') == 'active'
-        && pgActive(ownerId);
+        && pgActive(ownerId)
+        && staffDelegationOn(ownerId);
     }
     // ...and holds at least one of `perms` (STAFF_PERMISSIONS values from
     // lib/constants/permissions.ts; tests/rules/coverage.test.ts checks the names).
@@ -49,25 +67,33 @@ service cloud.firestore {
 
     // Staff permission sets per data class.
     function tenancyPerms() { return ['manage_tenants', 'collect_rent']; } // residents, rent, deposits
+    function bedPerms()     { return ['manage_tenants', 'collect_rent', 'manage_beds', 'manage_guests']; }
     function photoPerms()   { return ['manage_tenants', 'manage_photos']; }
     function moneyPerms()   { return ['manage_expenses']; }                 // expenses, utility bills
 
     match /owners/{ownerId} {
-      allow get:   if isOwnerUid(ownerId) || isAdmin() || isActiveStaffFor(ownerId);
-      allow list:  if isAdmin() && boundedList();
+      // Own doc only. The browser never reads owner docs (profile comes from
+      // /api/owners/bootstrap); staff/admin reads exposed the owner's session id
+      // and encrypted Gmail token. Rules' own get() calls (pgActive) are unaffected.
+      allow get:   if isOwnerUid(ownerId);
+      allow list:  if false; // admin console lists owners via /api/admin/overview
       allow write: if false;
     }
 
     match /staff/{staffUid} {
       // Staff lists are served strictly via GET /api/staff (Admin SDK) to avoid client query-filter failures.
-      allow get:   if notSuspended() && (request.auth.uid == staffUid || isOwnerUid(resource.data.ownerId) || isAdmin());
+      // Own doc only (it carries the staff member's session id). Owners and
+      // admins manage staff through /api/staff and /api/admin/* DTOs.
+      allow get:   if notSuspended() && request.auth.uid == staffUid;
       allow list:  if false;
       allow write: if false;
     }
 
     match /beds/{bedId} {
-      allow get:   if canReadOwnerScope(resource.data.ownerId);
-      allow list:  if canReadOwnerScope(resource.data.ownerId) && boundedList();
+      // Beds carry a resident snapshot (name + phone): staff need a residents /
+      // rent / beds / guests permission. Others get a redacted copy via the API.
+      allow get:   if canReadOwnerScopeWith(resource.data.ownerId, bedPerms());
+      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, bedPerms()) && boundedList();
       allow write: if false;
     }
 
@@ -98,8 +124,8 @@ service cloud.firestore {
     }
 
     match /subscription_requests/{reqId} {
-      allow get:   if isOwnerUid(resource.data.ownerId) || isAdmin();
-      allow list:  if (isOwnerUid(resource.data.ownerId) || isAdmin()) && boundedList();
+      allow get:   if isOwnerUid(resource.data.ownerId) || adminHas('subscriptions.manage');
+      allow list:  if (isOwnerUid(resource.data.ownerId) || adminHas('subscriptions.manage')) && boundedList();
       allow write: if false;
     }
 
@@ -188,14 +214,16 @@ service cloud.firestore {
 
     // Owner↔admin support chat. Owner reads ONLY their own thread + messages
     // (enables live onSnapshot); admin reads all. Writes are server-only.
+    // Owner ⇄ platform support chat: the owner, and admins with support.manage
+    // (same gate as /api/admin/support) — not every admin claim.
     match /support_threads/{ownerId} {
-      allow get:   if isOwnerUid(ownerId) || isAdmin();
-      allow list:  if isAdmin() && boundedList();
+      allow get:   if isOwnerUid(ownerId) || adminHas('support.manage');
+      allow list:  if adminHas('support.manage') && boundedList();
       allow write: if false;
 
       match /messages/{msgId} {
-        allow get:   if isOwnerUid(ownerId) || isAdmin();
-        allow list:  if (isOwnerUid(ownerId) || isAdmin()) && boundedList();
+        allow get:   if isOwnerUid(ownerId) || adminHas('support.manage');
+        allow list:  if (isOwnerUid(ownerId) || adminHas('support.manage')) && boundedList();
         allow write: if false;
       }
     }
@@ -214,7 +242,7 @@ service cloud.firestore {
     }
 
     // Single-doc reads have no query limit, so get and list are separate rules.
-    match /audit_logs/{logId}           { allow get: if isAdmin(); allow list: if isAdmin() && boundedList(); allow write: if false; }
+    match /audit_logs/{logId}           { allow get: if adminHas('logs.view'); allow list: if adminHas('logs.view') && boundedList(); allow write: if false; }
     match /admin_notifications/{id}     { allow get: if isAdmin(); allow list: if isAdmin() && boundedList(); allow write: if false; }
     match /support_flags/{flagId}       { allow get: if isAdmin(); allow list: if isAdmin() && boundedList(); allow write: if false; }
     match /metrics/{date}               { allow get: if isAdmin(); allow list, write: if false; }

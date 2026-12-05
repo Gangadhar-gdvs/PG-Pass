@@ -109,6 +109,9 @@ export function useAuth(options: UseAuthOptions = 'owner') {
     const activeSlot: PanelSlot = explicitSlot ?? getTabSlot(panel) ?? 0;
     const panelAuth = getPanelAuth(panel, activeSlot);
     const uid = user?.uid ?? panelAuth.currentUser?.uid;
+    // Stop this device getting the signed-out account's pushes (while the
+    // session is still valid). Lazy: the push module pulls in FCM.
+    if (panel !== 'admin') await import('@/lib/client/push').then((m) => m.detachPushOnLogout()).catch(() => {});
     try {
       await fetch(`/api/auth/session?panel=${panel}&slot=${activeSlot}`, {
         method: 'DELETE',

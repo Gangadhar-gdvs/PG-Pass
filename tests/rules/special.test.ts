@@ -1,6 +1,6 @@
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, it } from 'vitest';
 import { BROKEN_STAFF, OWNER_A, OWNER_B, db, seed, startEnv } from './helpers';
 
 /** Collections with bespoke rules (SPECIAL in collections.ts). */
@@ -33,22 +33,17 @@ describe('owners/{ownerId}', () => {
     await assertSucceeds(db(env, 'ownerA').doc(`owners/${OWNER_A}`).get());
     await assertFails(db(env, 'ownerA').doc(`owners/${OWNER_B}`).get());
   });
-  it("staff get their owner's profile only", async () => {
-    await assertSucceeds(db(env, 'staffA').doc(`owners/${OWNER_A}`).get());
-    await assertFails(db(env, 'staffA').doc(`owners/${OWNER_B}`).get());
+  it("staff and admins never read an owner doc from the client (it carries the session id + Gmail token)", async () => {
+    // Staff (any permissions, even a healthy one) and admins use the API DTOs instead.
+    for (const who of ['staffA', 'staffANoPerms', 'admin'] as const) {
+      await assertFails(db(env, who).doc(`owners/${OWNER_A}`).get());
+    }
+    for (const who of BROKEN_STAFF) await assertFails(db(env, who).doc(`owners/${OWNER_A}`).get());
   });
-  it('admin gets any owner; only admin can list (bounded)', async () => {
-    await assertSucceeds(db(env, 'admin').doc(`owners/${OWNER_B}`).get());
-    const all = await assertSucceeds(db(env, 'admin').collection('owners').limit(100).get());
-    expect(all.size).toBe(2);
-    await assertFails(db(env, 'admin').collection('owners').get());
+  it('nobody lists owners from the client — not even an admin', async () => {
+    await assertFails(db(env, 'admin').collection('owners').limit(100).get());
     await assertFails(db(env, 'ownerA').collection('owners').limit(10).get());
     await assertFails(db(env, 'staffA').collection('owners').limit(10).get());
-  });
-  it('staff whose staff doc is revoked / suspended / moved / missing are denied at once', async () => {
-    for (const who of BROKEN_STAFF) await assertFails(db(env, who).doc(`owners/${OWNER_A}`).get());
-    // an active staff member with no permissions still sees the PG profile
-    await assertSucceeds(db(env, 'staffANoPerms').doc(`owners/${OWNER_A}`).get());
   });
   it('residents, signed-out and suspended users are denied', async () => {
     await assertFails(db(env, 'resident').doc(`owners/${OWNER_A}`).get());
@@ -64,10 +59,10 @@ describe('staff/{staffUid}', () => {
     await assertFails(db(env, 'staffA').doc('staff/staffA2').get());
     await assertFails(db(env, 'staffA').doc('staff/staffB').get());
   });
-  it('owner gets their own staff only; admin gets any', async () => {
-    await assertSucceeds(db(env, 'ownerA').doc('staff/staffA2').get());
+  it('owners and admins never read a staff doc from the client (it carries the session id)', async () => {
+    await assertFails(db(env, 'ownerA').doc('staff/staffA2').get());
     await assertFails(db(env, 'ownerA').doc('staff/staffB').get());
-    await assertSucceeds(db(env, 'admin').doc('staff/staffB').get());
+    await assertFails(db(env, 'admin').doc('staff/staffB').get());
   });
   it('nobody can list staff from the client (served via GET /api/staff)', async () => {
     await assertFails(db(env, 'ownerA').collection('staff').where('ownerId', '==', OWNER_A).limit(10).get());

@@ -156,7 +156,7 @@ docs/                      See docs/README.md
 | Role | Who | Access |
 |---|---|---|
 | **Owner** | PG proprietor | Full control of their own account + properties |
-| **Staff (Warden)** | Caretaker invited by an owner | Scoped to that owner (custom claim `role:staff, ownerId`). **Per-staff permissions** decide what they can do. Owner-only pages (Billing, Settings, Staff, Utilities) are hidden and blocked server-side. A suspended PG (owner suspended) blocks its staff too. |
+| **Staff (Warden)** | Caretaker invited by an owner | Scoped to that owner (custom claim `role:staff, ownerId`). **Per-staff permissions** decide what they can do. Owner-only pages (Billing, Settings, Staff, Utilities) are hidden and blocked server-side. A suspended PG (owner suspended), or the admin turning off the PG's **Staff delegation** feature, blocks its staff too (sign-in, API and live reads). Staff without residents/rent permission never receive residents' names or phones (bed snapshots are redacted). |
 | **Resident** | Logged-in resident account | Own app (`/resident/*`): stays, bills, notices, issues, discovery, join requests, reviews. Claim `role:resident`. **Linked to a stay only by `tenants.residentUid`** (see below) — never by phone. |
 | **Tenant (pass portal)** | Resident without an account | Hashed token + last-4-phone PIN portal (no login). |
 | **Admin** | Platform operator | Custom claim `admin:true` + `admin_users/{uid}`. **Super** admins have every permission and alone manage admins; other admins get granted permissions: `platform.view`, `pg.manage`, `subscriptions.manage`, `support.manage`, `reviews.moderate`, `logs.view`. Every admin action is logged. |
@@ -364,7 +364,8 @@ it. `propertyId` defaults to `ownerId` for the owner's **primary** property.
 
 **Soft-delete everywhere:** staff (revoke), beds, expenses, tenants, assets,
 utility bills — never hard-deleted. Hard removals only: the nightly retention
-sweep (soft-deleted tenants after **365 days**, `RETENTION_TENANT_DAYS`), expired
+sweep (soft-deleted tenants after **365 days**, `RETENTION_TENANT_DAYS`, together
+with their private photos), expired
 tokens/lockouts/rate-limit docs, and PG gallery photo deletes.
 
 **Rent status lifecycle:** `pending → verify → paid` (UTR claim → owner confirm
@@ -388,6 +389,14 @@ month navigator, bulk "Mark All Paid" (confirm), per-resident documents & photos
 Staff who can't read resident/rent data see the beds without amounts.
 
 **Join requests (`/requests`, resident `/resident/requests`)** — see §4.
+
+**Notices** — belong to the PG selected in the property switcher; delivered
+(in-app, push, email) only to residents living in that PG now (moved-out
+residents excluded), and room-scoped within that PG.
+
+**Rent amount** — the rent agreed at move-in is stored on the stay
+(`tenants.rentAmountPaise`); every monthly bill uses it. Editing an occupied
+bed's rent revises the occupant's rent too.
 
 **Rent & money** — direct UPI (QR + copy, 0% fee), proration & line items,
 partial/advance, due-day, late fee + defaulter aging, HRA PDF receipts, deposit
@@ -425,13 +434,18 @@ Discover, Requests (status, chat, call/WhatsApp, withdraw), Alerts, stay page
 receipts, deposit, raise issue.
 
 **Admin console** — separate pages: Dashboard (2-per-row tiles, each linking to
-its page), PG Directory (`/admin/pgs`, search) → per-PG detail
-(`/admin/pgs/[ownerId]`: owner, staff, history, act-as-owner, feature flags,
+its page), PG Directory (`/admin/pgs`, search incl. by plan; each row shows the plan,
+beds used / plan limit and a near-expiry warning) → per-PG detail
+(`/admin/pgs/[ownerId]`: owner, plan tile, staff, history, act-as-owner, feature flags,
 suspend), Residents (platform search), Upgrade Requests, System Logs (Inspect
 drawer), Owner Support chat, Admins (super only). Optional separate admin host
 (`ADMIN_HOST`).
 
-**Billing** — Free / Growth / Pro via UPI + admin approval.
+**Billing** — Free / Growth / Pro via UPI + admin approval (or rejection with a
+reason). One pending request per owner; a UTR can't be reused. Paid plans: in-app
+reminders 7 days and 1 day before the end date, 7 days' grace after it, then the
+account moves to Free limits (nothing deleted; nothing new above Free until
+renewed) — `subscriptionsService.runExpiryJob`, run by the nightly metrics cron.
 
 ---
 
@@ -443,6 +457,11 @@ drawer), Owner Support chat, Admins (super only). Optional separate admin host
 - **Tenant isolation** in rules + services; services re-check `ownerId` on every
   id-addressed read/write.
 - **Resident isolation** — per-stay `residentUid` only (§4); phone never links.
+- **Account docs** — `owners/{uid}` and `staff/{uid}` are readable only by that
+  account (they hold session ids; the owner doc the encrypted Gmail token).
+- **Admin live reads** follow per-admin permissions in the rules (`adminHas()`):
+  support chats need `support.manage`, upgrade requests `subscriptions.manage`,
+  the audit log `logs.view`.
 - **Layered authorization** in `withAuth`: panel/slot cookie → expected uid →
   role → account status → single active session → staff permission → PG feature
   → admin permission.

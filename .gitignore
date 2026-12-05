@@ -12,6 +12,7 @@
 /.claude
 # testing
 /coverage
+/tour-results
 
 # next.js
 /.next/

@@ -4,8 +4,8 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { BedDouble } from 'lucide-react';
 import { apiPost } from '@/lib/client/api';
+import { loadAllBeds } from '@/lib/client/beds';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { apiGet } from '@/lib/client/api';
 import { useOwnerSession } from '@/hooks/useOwner';
 import { errorMessage, formatCurrency } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -13,7 +13,7 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { Button } from '@/components/ui/button';
 import { LoadError } from '@/components/ui/load-error';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Bed, Tenant } from '@/types';
+import type { Tenant } from '@/types';
 
 export interface ConfirmedStay {
   tenant: Tenant;
@@ -23,18 +23,6 @@ export interface ConfirmedStay {
 const rupeesToPaise = (v: string) => Math.round((Number(v) || 0) * 100);
 
 /** Every active bed (the list API pages at 100) — vacant ones may sit past page 1. */
-async function loadAllBeds(): Promise<Bed[]> {
-  const all: Bed[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page++) {
-    const qs = new URLSearchParams({ limit: '100', ...(cursor ? { startAfter: cursor } : {}) });
-    const { beds = [] } = await apiGet<{ beds?: Bed[] }>(`/api/beds?${qs.toString()}`);
-    all.push(...beds);
-    if (beds.length < 100) break;
-    cursor = beds[beds.length - 1].id;
-  }
-  return all;
-}
 
 function localToday(): string {
   const d = new Date();

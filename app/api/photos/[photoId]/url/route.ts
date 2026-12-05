@@ -43,9 +43,11 @@ export const GET = withErrorHandler(
     })?.sessionCookie;
 
     // An explicit pass token + PIN (resident pass portal) wins over any panel
-    // session cookie that happens to exist in this browser.
-    const portalQuery = new URL(req.url).searchParams;
-    const viaPortal = !!(portalQuery.get('token') && portalQuery.get('pin'));
+    // session cookie that happens to exist in this browser. Sent as HEADERS,
+    // never in the URL (query strings land in logs, history and Referer).
+    const passToken = req.headers.get('x-pgpass-pass-token');
+    const passPin = req.headers.get('x-pgpass-pass-pin');
+    const viaPortal = !!(passToken && passPin);
     if (sessionCookie && !viaPortal) {
       let decoded;
       try {
@@ -60,15 +62,11 @@ export const GET = withErrorHandler(
       callerRole = decoded.role || (decoded.admin ? 'admin' : 'owner');
       callerOwnerId = decoded.admin ? undefined : (callerRole === 'owner' ? decoded.uid : decoded.ownerId);
     } else {
-      const url = new URL(req.url);
-      const token = url.searchParams.get('token');
-      const pin = url.searchParams.get('pin');
-
-      if (!token || !pin) {
+      if (!passToken || !passPin) {
         throw new AppError(401, 'Authentication or portal verification required');
       }
 
-      const session = await verifyPortalSession(token, pin);
+      const session = await verifyPortalSession(passToken, passPin);
       callerUid = session.tenantId;
       callerRole = 'tenant';
       callerOwnerId = session.ownerId;

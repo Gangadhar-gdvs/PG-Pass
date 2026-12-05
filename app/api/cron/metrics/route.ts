@@ -1,3 +1,4 @@
+import { subscriptionsService } from '@/lib/server/services/subscriptions.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { withCronAuth } from '@/lib/server/api/withCronAuth';
@@ -15,10 +16,17 @@ export const POST = withErrorHandler(
     // 1. Compute platform metrics
     const ownersSnap = await adminDb.collection('owners').where('accountStatus', '==', ACCOUNT_STATUS.ACTIVE).count().get();
     const tenantsSnap = await adminDb.collection('tenants').where('deletedAt', '==', null).count().get();
+    // Moved-out residents keep their record (history) — not active residents.
+    const movedOutSnap = await adminDb
+      .collection('tenants')
+      .where('deletedAt', '==', null)
+      .where('moveOutDate', '>', '')
+      .count()
+      .get();
     const bedsSnap = await adminDb.collection('beds').count().get();
 
     const activeOwnersCount = ownersSnap.data().count;
-    const activeResidentsCount = tenantsSnap.data().count;
+    const activeResidentsCount = Math.max(0, tenantsSnap.data().count - movedOutSnap.data().count);
     const totalBedsCount = bedsSnap.data().count;
 
     // 2. Identify stale verify claims (> 3 days unconfirmed)
@@ -124,7 +132,10 @@ export const POST = withErrorHandler(
         // No invented default: the rent must come from the tenant's bed. If it
         // can't be determined, SKIP (and count it) rather than fabricating a
         // figure — a wrong amount would create a wrong bill.
-        const rentAmountPaise = tenant.bedId ? bedRentById.get(tenant.bedId) : undefined;
+        // The rent agreed with this resident first; residents created before it
+        // was stored fall back to the bed's price.
+        const agreed = typeof tenant.rentAmountPaise === 'number' && tenant.rentAmountPaise > 0 ? tenant.rentAmountPaise : undefined;
+        const rentAmountPaise = agreed ?? (tenant.bedId ? bedRentById.get(tenant.bedId) : undefined);
         if (!rentAmountPaise || rentAmountPaise <= 0) {
           skippedNoRent++;
           continue;
@@ -170,8 +181,12 @@ export const POST = withErrorHandler(
       await batch.commit();
     }
 
+    // 5. Paid plans: reminders before the end date, 7 days' grace, then Free.
+    const plans = await subscriptionsService.runExpiryJob().catch(() => ({ reminded: 0, downgraded: 0, failed: true }));
+
     return NextResponse.json({
       success: true,
+      plans,
       metricsDate: todayStr,
       processedTenants,
       generatedRentRecords: generatedCount,

@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { apiGet, apiPost } from '@/lib/client/api';
-import { errorMessage, formatCurrency } from '@/lib/utils';
+import { errorMessage, formatCurrency, formatDateIN } from '@/lib/utils';
 import { ADMIN_PERMISSIONS } from '@/lib/constants/permissions';
-import type { SubscriptionRequest } from '@/types';
+import type { AdminUpgradeRequest } from '@/lib/server/services/subscriptions.service';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -31,13 +31,36 @@ export default function AdminUpgradesPage() {
 function UpgradeRequests() {
   const { setNavCount } = useAdmin();
   const { data, loading, error, denied, reload } = useAsyncData(async () => {
-    const res = await apiGet<{ requests?: SubscriptionRequest[] }>('/api/admin/subscriptions');
+    const res = await apiGet<{ requests?: AdminUpgradeRequest[] }>('/api/admin/subscriptions');
     const requests = res.requests || [];
-    setNavCount('upgrades', requests.filter((r) => r.status !== 'approved').length);
+    setNavCount('upgrades', requests.filter((r) => r.status === 'pending').length);
     return requests;
   }, []);
 
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  // Reject: which card has its reason box open, the reason, and an in-flight guard.
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectBusy, setRejectBusy] = useState(false);
+  const handleReject = async (requestId: string) => {
+    if (rejectBusy) return;
+    if (rejectReason.trim().length < 5) {
+      toast.error('Tell the owner why in a few words (at least 5 characters).');
+      return;
+    }
+    setRejectBusy(true);
+    try {
+      await apiPost('/api/admin/subscriptions', { requestId, action: 'reject', reason: rejectReason.trim() });
+      toast.success('Request rejected — the owner has been told why');
+      setRejectingId(null);
+      setRejectReason('');
+      reload();
+    } catch (e: unknown) {
+      toast.error(errorMessage(e, 'Could not reject the request'));
+    } finally {
+      setRejectBusy(false);
+    }
+  };
   const handleApproveUpgrade = async (requestId: string) => {
     if (approvingId) return; // no double-approve on a double tap
     setApprovingId(requestId);
@@ -86,22 +109,29 @@ function UpgradeRequests() {
                 <IconBubble icon="rupee-badge" tint="mint" size={40} />
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[15px] font-bold text-ink">
-                      Owner ID:{' '}
-                      {req.ownerId ? (
-                        <Link
-                          href={adminHref(`/pgs/${encodeURIComponent(req.ownerId)}`)}
-                          className="font-mono text-[13px] font-bold text-brand-700 underline-offset-2 hover:underline"
-                        >
-                          {req.ownerId.slice(0, 8)}… open PG
-                        </Link>
-                      ) : (
-                        <span className="font-mono text-[13px]">—</span>
-                      )}
-                    </span>
+                    <span className="text-[15px] font-bold text-ink">{req.ownerName || 'Unknown owner'}</span>
+                    {req.pgName && <span className="text-[13px] font-semibold text-ink-2">· {req.pgName}</span>}
                     <Badge variant="brand" className="capitalize">
                       {req.requestedPlan} ({req.billingCycle})
                     </Badge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-medium text-muted">
+                    <span>
+                      Owner ID:{' '}
+                      <span className="font-mono text-ink-2" title={req.ownerId}>
+                        {req.ownerId ? `${req.ownerId.slice(0, 12)}${req.ownerId.length > 12 ? '…' : ''}` : '—'}
+                      </span>
+                    </span>
+                    {req.ownerId && (
+                      <Link
+                        href={adminHref(`/pgs/${encodeURIComponent(req.ownerId)}`)}
+                        className="inline-flex min-h-8 items-center gap-1 font-bold text-brand-700 underline-offset-2 hover:underline"
+                        aria-label={`Open ${req.pgName || req.ownerName || 'this owner'}’s PG`}
+                      >
+                        Open PG <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    )}
+                    {req.createdAt && <span>· Requested {formatDateIN(new Date(req.createdAt))}</span>}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="text-lg font-extrabold leading-none text-success-ink font-mono-numbers">
@@ -114,22 +144,65 @@ function UpgradeRequests() {
                 </div>
               </div>
 
-              <div className="shrink-0 pl-[62px] sm:pl-0">
+              <div className="flex shrink-0 flex-col items-start gap-2 pl-[62px] sm:items-end sm:pl-0">
                 {req.status === 'approved' ? (
                   <Badge variant="paid" dot>
                     Approved
                   </Badge>
+                ) : req.status === 'rejected' ? (
+                  <>
+                    <Badge variant="danger" dot>
+                      Not approved
+                    </Badge>
+                    {req.notes && <span className="max-w-[260px] text-xs font-medium text-muted sm:text-right">“{req.notes}”</span>}
+                  </>
+                ) : rejectingId === req.id ? (
+                  <div className="w-full space-y-2 sm:w-[300px]">
+                    <label htmlFor={`reject-${req.id}`} className="text-xs font-semibold text-ink-2">
+                      Reason (the owner sees this)
+                    </label>
+                    <textarea
+                      id={`reject-${req.id}`}
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      maxLength={300}
+                      rows={2}
+                      placeholder="e.g. No payment found for this UTR in our account."
+                      className="w-full rounded-2xl border border-line bg-white px-3 py-2 text-[13px] text-ink outline-none focus:border-brand"
+                    />
+                    <div className="flex gap-2">
+                      <Button size="md" variant="destructive" loading={rejectBusy} onClick={() => handleReject(req.id)}>
+                        Send rejection
+                      </Button>
+                      <Button size="md" variant="outline" disabled={rejectBusy} onClick={() => setRejectingId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
                 ) : (
-                  <Button
-                    size="md"
-                    variant="success"
-                    loading={approvingId === req.id}
-                    disabled={!!approvingId}
-                    onClick={() => handleApproveUpgrade(req.id)}
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    Approve & Activate Quotas
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="md"
+                      variant="success"
+                      loading={approvingId === req.id}
+                      disabled={!!approvingId}
+                      onClick={() => handleApproveUpgrade(req.id)}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Approve & Activate Quotas
+                    </Button>
+                    <Button
+                      size="md"
+                      variant="outline"
+                      disabled={!!approvingId}
+                      onClick={() => {
+                        setRejectingId(req.id);
+                        setRejectReason('');
+                      }}
+                    >
+                      Reject
+                    </Button>
+                  </div>
                 )}
               </div>
             </div>

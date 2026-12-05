@@ -85,9 +85,13 @@ export class NoticesService {
 
       if (notice.audience === 'all' || notice.audience === 'residents') {
         const tenants = await tenantsService.listAllActiveTenants(notice.ownerId);
+        // Only this notice's PG (an owner can run several properties), then
+        // the room if the notice targets one.
+        const noticeProperty = notice.propertyId || notice.ownerId;
+        const inProperty = tenants.filter((t) => (t.propertyId || t.ownerId) === noticeProperty);
         const scoped = notice.roomNumber
-          ? tenants.filter((t) => t.roomNumber === notice.roomNumber)
-          : tenants;
+          ? inProperty.filter((t) => t.roomNumber === notice.roomNumber)
+          : inProperty;
 
         // Email every scoped resident (reaches non-app residents too). Best-effort,
         // capped, run in parallel. Independent of whether they have an account.
@@ -160,8 +164,8 @@ export class NoticesService {
     }
   }
 
-  /** Owner's own notices (active + optionally expired), newest first. */
-  async listForOwner(ownerId: string, limitCount = 50): Promise<Notice[]> {
+  /** Owner's own notices (active + optionally expired), newest first; one property when given. */
+  async listForOwner(ownerId: string, limitCount = 50, propertyId?: string): Promise<Notice[]> {
     const safeLimit = Math.min(limitCount, MAX_LIST_LIMIT);
     const snap = await adminDb
       .collection('notices')
@@ -171,7 +175,7 @@ export class NoticesService {
       .get();
     return snap.docs
       .map((d) => ({ ...d.data(), id: d.id } as Notice))
-      .filter((n) => !n.deletedAt);
+      .filter((n) => !n.deletedAt && (!propertyId || (n.propertyId || ownerId) === propertyId));
   }
 
   /**
@@ -182,7 +186,7 @@ export class NoticesService {
   async listForViewer(
     ownerId: string,
     viewerAudience: 'residents' | 'staff',
-    opts: { roomNumber?: string } = {},
+    opts: { roomNumber?: string; propertyId?: string } = {},
     limitCount = 50
   ): Promise<Notice[]> {
     const safeLimit = Math.min(limitCount, MAX_LIST_LIMIT);
@@ -198,6 +202,8 @@ export class NoticesService {
       .filter((n) => {
         if (n.deletedAt) return false;
         if (n.audience !== 'all' && n.audience !== viewerAudience) return false;
+        // Another property of the same owner → not this viewer's PG.
+        if (opts.propertyId && (n.propertyId || ownerId) !== opts.propertyId) return false;
         // Room scope (residents only): a room-scoped notice is hidden unless it
         // matches the viewer's room.
         if (n.roomNumber && viewerAudience === 'residents' && n.roomNumber !== opts.roomNumber) return false;

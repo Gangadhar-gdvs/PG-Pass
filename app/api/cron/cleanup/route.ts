@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { withCronAuth } from '@/lib/server/api/withCronAuth';
 import { adminDb } from '@/lib/server/firebase-admin';
-import { Timestamp, Query } from 'firebase-admin/firestore';
+import { Timestamp, Query, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { photosService } from '@/lib/server/services/photos.service';
 import { RETENTION_TENANT_DAYS } from '@/lib/constants/limits';
 
 /**
@@ -36,9 +37,35 @@ export const POST = withErrorHandler(
     //    (docs/data-inventory.md: kept 365 days for tax/accounting). Purging
     //    after the 7-day undo window destroyed tenancy history and orphaned
     //    their rent records (AGENTS §6).
-    const purgedTenants = await purgeQuery(
-      adminDb.collection('tenants').where('deletedAt', '<=', daysAgo(RETENTION_TENANT_DAYS))
-    );
+    //    Their private photos are deleted with them (decision 5 Dec 2026); a
+    //    resident whose photos couldn't all be deleted is kept for tomorrow.
+    let purgedTenants = 0;
+    let purgedPhotos = 0;
+    let photoRetries = 0;
+    {
+      const due = adminDb
+        .collection('tenants')
+        .where('deletedAt', '<=', daysAgo(RETENTION_TENANT_DAYS))
+        .orderBy('deletedAt')
+        .limit(100);
+      let cursor: QueryDocumentSnapshot | undefined;
+      for (let page = 0; page < 50; page++) {
+        const snap = await (cursor ? due.startAfter(cursor) : due).get();
+        if (snap.empty) break;
+        for (const t of snap.docs) {
+          const photos = await photosService.purgeTenantPhotos(t.id);
+          purgedPhotos += photos.deleted;
+          if (photos.remaining > 0) {
+            photoRetries++;
+            continue;
+          }
+          await t.ref.delete();
+          purgedTenants++;
+        }
+        cursor = snap.docs[snap.docs.length - 1];
+        if (snap.size < 100) break;
+      }
+    }
 
     // 2. Portal tokens 30+ days past expiry.
     const purgedTokens = await purgeQuery(
@@ -70,6 +97,8 @@ export const POST = withErrorHandler(
     return NextResponse.json({
       success: true,
       purgedTenants,
+      purgedPhotos,
+      photoRetries,
       purgedTokens,
       purgedLockouts,
       purgedRateLimits,

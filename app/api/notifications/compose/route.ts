@@ -20,8 +20,9 @@ const bodySchema = z.object({
 /**
  * Owner composes a custom notification to chosen residents of their PG. Each
  * target tenant is verified to belong to this owner before anything is sent, so
- * an owner can never notify residents outside their PG. Residents who haven't
- * registered an account yet (no uid for their phone) are skipped and reported.
+ * an owner can never notify residents outside their PG (or who have moved out).
+ * Residents whose stay isn't linked to an app account get the email only and
+ * are reported as skipped for in-app/push.
  */
 export const POST = withErrorHandler(
   withAuth(

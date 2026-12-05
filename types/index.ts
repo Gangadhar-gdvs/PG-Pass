@@ -270,6 +270,8 @@ export interface Tenant {
   accountStatus?: AccountStatus;
   securityDepositPaise?: number;
   depositPaidPaise?: number;
+  /** Rent agreed with this resident (paise) — bills use it, not the bed's list price. */
+  rentAmountPaise?: number;
   monthlyRent?: number;
   depositPaid?: number;
   moveInDate: string;

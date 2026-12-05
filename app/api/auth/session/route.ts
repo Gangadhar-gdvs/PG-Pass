@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { PG_FEATURES } from '@/lib/constants/permissions';
 import { randomUUID } from 'crypto';
 import { adminAuth, adminDb } from '@/lib/server/firebase-admin';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
@@ -176,6 +177,9 @@ const postSession = async (req: NextRequest) => {
           throw new AppError(403, 'Account is not active');
         }
       }
+      // 3b. Staff: their own account, their PG and the PG's staff access must all
+      // be on — otherwise sign-in "worked" but every screen then failed.
+      if (role === 'staff') await assertStaffCanSignIn(uid, decodedToken.ownerId as string | undefined);
 
       if (mode === 'refresh') {
         // Background re-sync must not reclaim a session taken over elsewhere, and
@@ -409,3 +413,22 @@ export const DELETE = withErrorHandler(async (req: NextRequest) => {
 
   return response;
 });
+
+/** Staff sign-in gate with messages a warden can act on (no infra wording). */
+async function assertStaffCanSignIn(uid: string, ownerId: string | undefined): Promise<void> {
+  const [staffSnap, ownerSnap] = await Promise.all([
+    adminDb.collection('staff').doc(uid).get(),
+    ownerId ? adminDb.collection('owners').doc(ownerId).get() : Promise.resolve(null),
+  ]);
+  const staff = staffSnap.exists ? staffSnap.data() || {} : null;
+  if (!staff || !ownerId || staff.ownerId !== ownerId || (staff.accountStatus && staff.accountStatus !== 'active')) {
+    throw new AppError(403, 'Your staff access has been turned off. Please contact your PG owner.', 'STAFF_INACTIVE');
+  }
+  const owner = ownerSnap?.exists ? ownerSnap.data() || {} : null;
+  if (!owner || (owner.accountStatus && owner.accountStatus !== 'active')) {
+    throw new AppError(403, 'This PG’s account is not active right now. Please contact your PG owner.', 'PG_INACTIVE');
+  }
+  if ((owner.features as Record<string, boolean> | undefined)?.[PG_FEATURES.STAFF] === false) {
+    throw new AppError(403, 'Staff access is turned off for this PG. Please contact your PG owner.', 'FEATURE_DISABLED');
+  }
+}

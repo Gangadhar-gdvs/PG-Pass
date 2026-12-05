@@ -3,7 +3,7 @@ import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { Expense, ExpenseCategory } from '@/types';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
-import { Timestamp } from 'firebase-admin/firestore';
+import { AggregateField, Timestamp } from 'firebase-admin/firestore';
 
 const VALID_CATEGORIES: ExpenseCategory[] = [
   'salary',
@@ -73,10 +73,27 @@ export class ExpensesService {
     return snap.docs.map((d) => ({ ...d.data(), id: d.id } as Expense));
   }
 
-  /** Total expense paise for a period (used for net-revenue in analytics). */
+  /**
+   * Total expense paise for a period (analytics net revenue + the Expenses page
+   * total). A server-side SUM over every active expense — summing the listed
+   * page stopped at 100 entries, so a busy month was under-counted. Needs the
+   * index expenses(ownerId, period, deletedAt, amountPaise); while that index is
+   * still building it falls back to summing the first page.
+   */
   async totalForPeriod(ownerId: string, period: string): Promise<number> {
-    const list = await this.listByPeriod(ownerId, period, MAX_LIST_LIMIT);
-    return list.reduce((s, e) => s + (e.amountPaise || 0), 0);
+    try {
+      const agg = await adminDb
+        .collection('expenses')
+        .where('ownerId', '==', ownerId)
+        .where('period', '==', period)
+        .where('deletedAt', '==', null)
+        .aggregate({ total: AggregateField.sum('amountPaise') })
+        .get();
+      return Number(agg.data().total) || 0;
+    } catch {
+      const list = await this.listByPeriod(ownerId, period, MAX_LIST_LIMIT);
+      return list.reduce((s, e) => s + (e.amountPaise || 0), 0);
+    }
   }
 
   async delete(ownerId: string, expenseId: string): Promise<void> {

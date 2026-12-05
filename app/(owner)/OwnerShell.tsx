@@ -94,6 +94,12 @@ export function OwnerShell({
 }) {
   const serverSlot: PanelSlot = session.slot ?? 0;
   const { user, logout } = useAuth({ panel: 'owner', slot: serverSlot });
+  // Already allowed notifications on this device? Attach them to THIS account
+  // (logout detaches them, so a shared phone never gets someone else's pushes).
+  React.useEffect(() => {
+    if (!user?.uid) return;
+    void import('@/lib/client/push').then((m) => m.resyncPush());
+  }, [user?.uid]);
   const router = useRouter();
   const pathname = usePathname();
   // A 401 from any API call (expired/revoked session) reloads → server layout

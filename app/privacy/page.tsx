@@ -36,7 +36,7 @@ export default function PrivacyPage() {
             <h1 className="mt-3 text-[30px] sm:text-[38px] font-extrabold leading-[1.08] tracking-[-0.03em] text-ink">
               Privacy <span className="text-gradient">Policy</span>
             </h1>
-            <p className="mt-2 text-[13px] sm:text-sm font-medium text-muted">Last updated: 4 December 2026 · Compliant with DPDP Act, 2023</p>
+            <p className="mt-2 text-[13px] sm:text-sm font-medium text-muted">Last updated: 5 December 2026 · Compliant with DPDP Act, 2023</p>
           </div>
           <Illustration name="shield-orbit" width={180} className="hidden min-[420px]:block shrink-0" float />
         </header>
@@ -185,8 +185,9 @@ export default function PrivacyPage() {
                 move-out are marked cancelled, not deleted.
               </li>
               <li>
-                <strong>Private room photos and payment screenshots:</strong> kept with the stay record and deleted on
-                a verified erasure request.
+                <strong>Private room photos and payment screenshots:</strong> kept with the resident record and
+                deleted with it — when the record is permanently removed (365 days after deletion) or on a verified
+                erasure request.
               </li>
               <li><strong>Join requests and chats:</strong> kept with the PG&apos;s records as history.</li>
               <li><strong>Backups:</strong> deleted after 30 days. <strong>Error logs:</strong> deleted after 90 days.</li>

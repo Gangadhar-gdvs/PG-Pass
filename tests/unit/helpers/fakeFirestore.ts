@@ -188,9 +188,17 @@ export class FakeDocRef {
 
 type Filter = { field: string; op: string; value: unknown };
 
+/** Firestore range filters only match values of the same type (a null never matches `<= date`). */
+function sameKind(a: unknown, b: unknown): boolean {
+  const kind = (x: unknown) =>
+    typeof x === 'string' ? 'str' : typeof sortValue(x) === 'number' && x !== null && x !== undefined ? 'num' : 'other';
+  return kind(a) !== 'other' && kind(a) === kind(b);
+}
+
 function matches(d: Data, f: Filter): boolean {
   if (!(f.field in d)) return false;
   const v = d[f.field];
+  if (['<', '<=', '>', '>='].includes(f.op) && !sameKind(v, f.value)) return false;
   switch (f.op) {
     case '==':
       return v === f.value;

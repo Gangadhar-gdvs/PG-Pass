@@ -1,3 +1,4 @@
+import { PG_FEATURES } from '@/lib/constants/permissions';
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
@@ -43,6 +44,6 @@ export const POST = withErrorHandler(
       },
       { tier: 'standard' }
     ),
-    { roles: ['owner'] }
+    { roles: ['owner'], feature: PG_FEATURES.STAFF }
   )
 );

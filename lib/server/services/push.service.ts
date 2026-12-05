@@ -10,6 +10,14 @@ import { hashSha256 } from '../security/tokens';
  * chars). Each doc records the owning uid so we can fan out to a user's devices
  * and prune dead tokens on send failure.
  */
+/** Absolute HTTPS click link for FCM (`/billing` → `https://app.example/billing`), or undefined off HTTPS. */
+export function clickLink(path: string | undefined): string | undefined {
+  const base = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+  if (!/^https:\/\//i.test(base)) return undefined;
+  const p = path && path.startsWith('/') && !path.startsWith('//') ? path : '/';
+  return `${base}${p}`;
+}
+
 export class PushService {
   /** Store/refresh a device token for a user. Idempotent. */
   async saveToken(uid: string, token: string, platform?: string): Promise<void> {
@@ -70,7 +78,10 @@ export class PushService {
           ...(payload.tag ? { tag: payload.tag } : {}),
         },
         webpush: {
-          fcmOptions: { link: payload.url || '/' },
+          // FCM requires an absolute HTTPS click link; a relative one makes the
+          // send fail. Without HTTPS (local dev) leave it out — the service
+          // worker opens `data.url` on click instead.
+          ...(clickLink(payload.url) ? { fcmOptions: { link: clickLink(payload.url) } } : {}),
           notification: { icon: '/icon-192.png', badge: '/icon-192.png' },
         },
       });
@@ -80,9 +91,11 @@ export class PushService {
       res.responses.forEach((r, i) => {
         const code = r.error?.code;
         if (
+          // Only errors about the TOKEN itself. `invalid-argument` is about the
+          // message (e.g. a bad link) — pruning on it deleted every device of
+          // the user because of one malformed payload.
           code === 'messaging/registration-token-not-registered' ||
-          code === 'messaging/invalid-registration-token' ||
-          code === 'messaging/invalid-argument'
+          code === 'messaging/invalid-registration-token'
         ) {
           dead.push(tokens[i].id);
         }

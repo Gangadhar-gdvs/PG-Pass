@@ -9,6 +9,7 @@ import {
   pickSessionCookie,
 } from '../auth/panelCookies';
 import { isSessionCurrent } from '../auth/sessionRegistry';
+import { PG_FEATURES } from '@/lib/constants/permissions';
 import { staffHasPermission, getStaffPermissions, pgFeatureEnabled, getAdminEntitlements, adminHasPermission } from '../auth/entitlements';
 import { StaffPermission, PgFeature, AdminPermission, AdminRole, ADMIN_PERMISSIONS } from '@/lib/constants/permissions';
 
@@ -177,6 +178,10 @@ export function withAuth<C extends RouteContext = RouteContext>(
           }
           if (ownerId && (await getCachedAccountStatus('owners', ownerId)) !== 'active') {
             throw new AppError(403, 'Associated PG account is not active');
+          }
+          // Admin turned off "Staff delegation" for this PG → its staff can't act.
+          if (ownerId && !(await pgFeatureEnabled(ownerId, PG_FEATURES.STAFF))) {
+            throw new AppError(403, 'Staff access is turned off for this PG', 'FEATURE_DISABLED');
           }
         }
       })();

@@ -8,7 +8,8 @@ import { getCurrentPeriod } from '@/lib/utils';
 
 /**
  * Full history for one of the resident's tenancies: rent records (all periods),
- * deposit ledger, and maintenance tickets. Authorized by phone match.
+ * deposit ledger, and maintenance tickets. Authorized by the stay's linked
+ * account (`residentUid`, via assertOwnTenant) — never by phone.
  */
 export const GET = withErrorHandler(
   withAuth(

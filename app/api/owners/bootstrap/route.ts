@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { ownersService } from '@/lib/server/services/owners.service';
-import { bedsService } from '@/lib/server/services/beds.service';
+import { bedsService, redactBedResidents } from '@/lib/server/services/beds.service';
 import { tenantsService } from '@/lib/server/services/tenants.service';
 import { rentService } from '@/lib/server/services/rent.service';
 import { summaryService } from '@/lib/server/services/summary.service';
@@ -72,7 +72,7 @@ export const GET = withErrorHandler(
 
       const response = NextResponse.json({
         profile,
-        beds,
+        beds: beds ? redactBedResidents(beds, canSeeResidents) : beds,
         tenants,
         rentRecords,
         summary,

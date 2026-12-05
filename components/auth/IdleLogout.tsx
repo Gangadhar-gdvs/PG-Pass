@@ -84,6 +84,8 @@ export function IdleLogout({
     loggingOut.current = true;
     const activeSlot: PanelSlot = slot ?? getTabSlot(panel) ?? 0;
     try {
+      // Detach this device's push token while the session is still valid.
+      if (panel !== 'admin') await import('@/lib/client/push').then((m) => m.detachPushOnLogout()).catch(() => {});
       await fetch(`/api/auth/session?panel=${panel}&slot=${activeSlot}`, {
         method: 'DELETE',
         headers: {

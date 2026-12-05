@@ -12,6 +12,7 @@ export const GET = withErrorHandler(
       const tenant = await residentsService.assertOwnTenant(ctx.auth.uid, tenantId);
       const notices = await noticesService.listForViewer(tenant.ownerId, 'residents', {
         roomNumber: tenant.roomNumber,
+        propertyId: tenant.propertyId || tenant.ownerId,
       });
       // Explicit DTO — never the raw doc (createdByName is the owner's login
       // email; createdBy / readBy are internal uids).

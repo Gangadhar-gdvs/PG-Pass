@@ -22,6 +22,12 @@ export function tsToDate(v: Timestampish | null | undefined): Date | null {
   if (typeof v === 'object' && typeof v.seconds === 'number') {
     return new Date(v.seconds * 1000);
   }
+  // An Admin-SDK Timestamp that went through JSON (API response) arrives as
+  // `{ _seconds, _nanoseconds }` — read it too instead of showing "—".
+  const raw = v as unknown as { _seconds?: unknown };
+  if (typeof v === 'object' && typeof raw._seconds === 'number') {
+    return new Date(raw._seconds * 1000);
+  }
   return null;
 }
 

@@ -12,8 +12,11 @@ export const GET = withErrorHandler(
     async (req: NextRequest, ctx: { auth: AuthContext }) => {
       const ownerId = ctx.auth.ownerId || ctx.auth.uid;
       const period = new URL(req.url).searchParams.get('period') || getCurrentPeriod();
-      const expenses = await expensesService.listByPeriod(ownerId, period);
-      const total = expenses.reduce((s, e) => s + (e.amountPaise || 0), 0);
+      // List is one page (≤100); the total covers EVERY expense of the month.
+      const [expenses, total] = await Promise.all([
+        expensesService.listByPeriod(ownerId, period),
+        expensesService.totalForPeriod(ownerId, period),
+      ]);
       return NextResponse.json({ expenses, total, period });
     },
     { roles: ['owner', 'staff'], feature: PG_FEATURES.EXPENSES, permission: STAFF_PERMISSIONS.MANAGE_EXPENSES }

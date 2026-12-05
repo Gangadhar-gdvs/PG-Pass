@@ -193,13 +193,12 @@ export async function getPhotoViewUrl(
   photoId: string,
   portalAuth?: { token: string; pin: string }
 ): Promise<string> {
-  const query = portalAuth
-    ? `?token=${encodeURIComponent(portalAuth.token)}&pin=${encodeURIComponent(
-        portalAuth.pin
-      )}`
-    : '';
-
-  const res = await fetch(`/api/photos/${photoId}/url${query}`);
+  // Pass credentials travel in headers, never in the URL.
+  const res = await fetch(`/api/photos/${encodeURIComponent(photoId)}/url`, {
+    headers: portalAuth
+      ? { 'X-PGPass-Pass-Token': portalAuth.token, 'X-PGPass-Pass-Pin': portalAuth.pin }
+      : undefined,
+  });
   if (!res.ok) {
     throw new Error(await readApiError(res, 'Could not load photo URL'));
   }

@@ -84,7 +84,9 @@ export class TenantsService {
       if (snap.empty) break;
       for (const d of snap.docs) {
         const t = { ...d.data(), id: d.id } as Tenant;
-        if (!t.deletedAt) out.push(t);
+        // Active = living there now: moved-out residents keep their record as
+        // history but must not get notices / messages meant for current residents.
+        if (!t.deletedAt && !t.moveOutDate) out.push(t);
       }
       if (out.length >= max || snap.size < MAX_LIST_LIMIT) break;
       cursor = snap.docs[snap.docs.length - 1];
@@ -231,6 +233,11 @@ export class TenantsService {
         securityDepositPaise: input.securityDepositPaise,
         depositPaidPaise: depositPaid,
         moveInDate: input.moveInDate,
+        // The rent agreed with THIS resident (may differ from the bed's list
+        // price). Every monthly bill uses it — the nightly job used to fall back
+        // to the bed rate from month two.
+        rentAmountPaise: input.initialRentAmountPaise ?? bedData.rentAmountPaise,
+        monthlyRent: Math.round((input.initialRentAmountPaise ?? bedData.rentAmountPaise ?? 0) / 100),
         // Persist the raw portal token on the owner-scoped tenant doc so the
         // owner can re-share the resident pass link any time after creation
         // (only the hash is kept server-side in portal_tokens, so the raw value

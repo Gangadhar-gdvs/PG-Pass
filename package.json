@@ -18,6 +18,7 @@
     "mock:seed": "firebase emulators:exec --only firestore,auth --project pgpass-demo \"vitest run -c vitest.mock.config.ts mock/seed.spec.ts\"",
     "mock:seed:running": "vitest run -c vitest.mock.config.ts mock/seed.spec.ts",
     "test:e2e": "playwright test",
+    "tour": "node scripts/app-tour.mjs",
     "restore:drill": "node --conditions=react-server --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/restore-drill.mjs",
     "audit": "npm audit --audit-level=high",
     "emulators": "firebase emulators:start"

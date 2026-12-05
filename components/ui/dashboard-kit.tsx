@@ -129,7 +129,8 @@ export function HeroHeader({
         </div>
       )}
       <div className="relative z-10 flex items-start justify-between gap-3">
-        <div className="min-w-0 max-w-[60%] sm:max-w-[58%]">
+        {/* Phones: stop left of the illustration (it covers the right 50%). */}
+        <div className="min-w-0 max-w-[52%] sm:max-w-[58%]">
           <p className="text-[14px] sm:text-[15px] font-semibold text-white/90">{title}</p>
           {highlight && (
             <h1 className="mt-0.5 text-[22px] sm:text-[27px] font-extrabold leading-[1.1] tracking-[-0.025em] text-white">

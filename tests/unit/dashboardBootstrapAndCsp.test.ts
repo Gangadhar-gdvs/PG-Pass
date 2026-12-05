@@ -37,6 +37,7 @@ vi.mock('@/lib/server/services/owners.service', () => ({
 
 vi.mock('@/lib/server/services/beds.service', () => ({
   bedsService: { listBeds: mocks.listBeds },
+  redactBedResidents: <T,>(beds: T[]) => beds,
 }));
 
 vi.mock('@/lib/server/services/tenants.service', () => ({

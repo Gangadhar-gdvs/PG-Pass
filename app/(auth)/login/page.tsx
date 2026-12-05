@@ -53,7 +53,10 @@ function LoginFormContent() {
   const isExpired = searchParams.get('expired') === 'true';
   const wasKicked = searchParams.get('kicked') === '1';
   const wasIdle = searchParams.get('idle') === '1';
-  const from = searchParams.get('from') || '/dashboard';
+  // Only same-site paths: `?from=//evil.example` or `?from=https://…` would
+  // otherwise send a freshly signed-in user off-site (open redirect).
+  const rawFrom = searchParams.get('from') || '';
+  const from = /^\/(?![\/\\])/.test(rawFrom) && !rawFrom.startsWith('/login') ? rawFrom : '/dashboard';
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -253,7 +256,9 @@ function LoginFormContent() {
         authInstance,
         candidateSlot,
         false,
-        authMode === 'signin' ? { email: ev.cleaned, password } : undefined
+        // Also on sign-up: if the server assigns another account slot, the new
+        // account must be signed in there too (or live screens see no user).
+        { email: ev.cleaned, password }
       );
     } catch (err: unknown) {
       console.error('Email auth error:', err);

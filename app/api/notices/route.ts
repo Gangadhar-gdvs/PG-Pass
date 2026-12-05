@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
+import { propertiesService } from '@/lib/server/services/properties.service';
 import { noticesService } from '@/lib/server/services/notices.service';
 import { z } from 'zod';
 
 // Owner/staff: list the PG's notices.
 export const GET = withErrorHandler(
   withAuth(
-    async (_req: NextRequest, ctx: { auth: AuthContext }) => {
+    async (req: NextRequest, ctx: { auth: AuthContext }) => {
       const ownerId = ctx.auth.ownerId || ctx.auth.uid;
-      const notices = await noticesService.listForOwner(ownerId);
+      const propertyId = req.nextUrl.searchParams.get('propertyId') || undefined;
+      const notices = await noticesService.listForOwner(ownerId, 50, propertyId);
       return NextResponse.json({ notices });
     },
     { roles: ['owner', 'staff'] }
@@ -23,6 +25,7 @@ const createSchema = z.object({
   roomNumber: z.string().max(20).optional(),
   pinned: z.boolean().optional(),
   expiresAt: z.string().nullable().optional(),
+  propertyId: z.string().min(1).max(128).optional(),
 });
 
 // Owner publishes a notice. (Owner only — staff don't broadcast by default.)
@@ -37,8 +40,12 @@ export const POST = withErrorHandler(
       }
       const parsed = createSchema.parse(body);
       const ownerId = ctx.auth.ownerId || ctx.auth.uid;
+      // A notice belongs to one of the owner's PGs (default: the main one).
+      const propertyId = parsed.propertyId && parsed.propertyId !== ownerId ? parsed.propertyId : ownerId;
+      if (propertyId !== ownerId) await propertiesService.getProperty(ownerId, propertyId); // 404 if not theirs
       const notice = await noticesService.create({
         ownerId,
+        propertyId,
         title: parsed.title,
         body: parsed.body,
         audience: parsed.audience,

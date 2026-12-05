@@ -117,6 +117,7 @@ npm run build       # production build
 | …against an emulator you already run | `npm run test:rules:running` | emulator on `127.0.0.1:8080` (or `FIRESTORE_EMULATOR_HOST`) |
 | E2E golden paths (`e2e/`, Playwright) | `npm run test:e2e` | the local stack below already running |
 | Backup → restore drill | `npm run restore:drill` | emulator running (see `docs/runbook.md` §3) |
+| **App tour** — clicks through every panel, page, link and flow on realistic mock data ([`tour/README.md`](tour/README.md)) | `npm run tour` (`-- --headed` to watch) | nothing — starts the emulators + app itself |
 
 The rules suite uses its own `demo-rules-*` project ids, so it never touches app
 data. `tests/rules/collections.ts` classifies every `match` in `firestore.rules`;

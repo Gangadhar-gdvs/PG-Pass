@@ -18,6 +18,21 @@ const B = IDS.ownerB.uid;
 seedBeforeAll();
 
 describe('Subscription — server-computed pricing', () => {
+  it('one pending request at a time: refused until the admin reviews the seeded one', async () => {
+    // Owner A already has a pending request in the fixtures (mock-subreq-a1).
+    await expectStatus(
+      () =>
+        subscriptionsService.submitUpgrade({
+          ownerId: A,
+          requestedPlan: PLAN_TIER.PRO,
+          billingCycle: 'monthly',
+          utrReference: 'utrupgrade00',
+        }),
+      409
+    );
+    await subscriptionsService.rejectUpgrade('mock-subreq-a1', 'mock-admin-super', 'No payment found for this UTR');
+  });
+
   it('prices a Pro monthly upgrade on the server (₹1,999 = 199900 paise)', async () => {
     const req = await subscriptionsService.submitUpgrade({
       ownerId: A,
