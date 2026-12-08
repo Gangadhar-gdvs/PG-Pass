@@ -5,6 +5,7 @@ import { withRateLimit } from '@/lib/server/api/withRateLimit';
 import { verifyPortalSession } from '@/lib/server/security/portalAuth';
 import { orderBillsForPortal } from '@/lib/rentEligibility';
 import { getCurrentPeriod } from '@/lib/utils';
+import { houseRulesService } from '@/lib/server/services/houseRules.service';
 
 export const POST = withErrorHandler(
   withRateLimit(
@@ -86,6 +87,12 @@ export const POST = withErrorHandler(
       // The pass page acts on rentRecords[0] — make it the bill that matters now
       // (oldest arrears, else this month), never a cancelled or pre-billed one.
       const rentRecords = orderBillsForPortal(rentRecordsAll, getCurrentPeriod());
+      // House rules to read / accept (null when the PG hasn't set any).
+      const houseRules = await houseRulesService.forStay({
+        ownerId: session.ownerId,
+        propertyId: tenantData.propertyId,
+        rulesAcceptance: tenantData.rulesAcceptance ?? null,
+      });
 
       // 4. Return ONLY whitelisted fields (never full phone or internal tokens)
       const sanitizedPayload = {
@@ -106,6 +113,7 @@ export const POST = withErrorHandler(
           phone: ownerData?.phone || '',
         },
         rentRecords,
+        houseRules,
       };
 
       const response = NextResponse.json(sanitizedPayload);

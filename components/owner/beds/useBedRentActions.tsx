@@ -138,8 +138,18 @@ export function useBedRentActions({
     const bed = vacateBed;
     setBusy(true);
     try {
-      await apiPost(`/api/tenants/${bed.tenantId}/moveout`, { moveOutDate: todayIST() });
+      const res = await apiPost<{ settlement?: { prepaidAfterMoveOut?: { months: string[]; amountPaise: number } } }>(
+        `/api/tenants/${bed.tenantId}/moveout`,
+        { moveOutDate: todayIST() }
+      );
       toast.success(`Bed ${bed.bedLabel} is now vacant`);
+      const prepaid = res.settlement?.prepaidAfterMoveOut;
+      if (prepaid && prepaid.months.length > 0) {
+        toast(
+          `${prepaid.months.length} month${prepaid.months.length === 1 ? ' was' : 's were'} paid in advance after the move-out (${formatCurrency(prepaid.amountPaise / 100)}). Refund this to the resident.`,
+          { duration: 10_000, icon: '↩️' }
+        );
+      }
       setVacateBed(null);
       onEvent?.({ type: 'vacated', bed });
     } catch (e: unknown) {

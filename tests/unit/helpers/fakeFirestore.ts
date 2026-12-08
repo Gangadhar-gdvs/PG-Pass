@@ -154,6 +154,13 @@ export class FakeDocRef {
     c.set(this.id, clone({ ...prev, ...applyTransforms(prev, stripUndefined(data)) }));
     this.db.writes++;
   }
+  /** Like `ref.create(data)`: fails with ALREADY_EXISTS (code 6) if the doc exists. */
+  async create(data: Data) {
+    if (this.db.col(this.collectionName).has(this.id)) {
+      throw Object.assign(new Error(`ALREADY_EXISTS: ${this.collectionName}/${this.id}`), { code: 6 });
+    }
+    this.createSync(data);
+  }
   createSync(data: Data) {
     const c = this.db.col(this.collectionName);
     if (c.has(this.id)) throw new Error(`ALREADY_EXISTS: ${this.collectionName}/${this.id}`);
@@ -258,11 +265,24 @@ export class FakeQuery {
     };
   }
   orderBy(field: string, dir: 'asc' | 'desc' = 'asc') {
-    return new FakeQuery(this.db, this.collectionName, this.filters, { field, dir }, this.max);
+    const q = new FakeQuery(this.db, this.collectionName, this.filters, { field, dir }, this.max);
+    q.after = this.after;
+    return q;
   }
   limit(n: number) {
-    return new FakeQuery(this.db, this.collectionName, this.filters, this.order, n);
+    const q = new FakeQuery(this.db, this.collectionName, this.filters, this.order, n);
+    q.after = this.after;
+    return q;
   }
+  /** Like `startAfter(docSnapshot | docId)`: rows strictly after that doc in the query's order. */
+  startAfter(...cursor: Array<{ id: string } | string | unknown>) {
+    // Snapshot, doc id, or field values ending in the doc id (`startAfter(ts, id)`).
+    const lastArg = cursor[cursor.length - 1];
+    const q = new FakeQuery(this.db, this.collectionName, this.filters, this.order, this.max);
+    q.after = typeof lastArg === 'string' ? lastArg : (lastArg as { id: string }).id;
+    return q;
+  }
+  after: string | null = null;
   /** Like `limitToLast(n)` (requires orderBy): the LAST n rows, in order. */
   limitToLast(n: number) {
     const q = new FakeQuery(this.db, this.collectionName, this.filters, this.order, null);
@@ -274,7 +294,9 @@ export class FakeQuery {
     let rows = Array.from(this.db.col(this.collectionName).entries()).filter(([, d]) =>
       this.filters.every((f) => matches(d, f))
     );
-    if (this.order) {
+    // Default order is by document id (like Firestore), so cursors are stable.
+    rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    if (this.order && this.order.field !== '__name__') {
       const { field, dir } = this.order;
       rows = rows.sort((a, b) => {
         const x = sortValue(a[1][field]);
@@ -282,6 +304,10 @@ export class FakeQuery {
         const c = x < y ? -1 : x > y ? 1 : 0;
         return dir === 'desc' ? -c : c;
       });
+    }
+    if (this.after !== null) {
+      const i = rows.findIndex(([id]) => id === this.after);
+      rows = i >= 0 ? rows.slice(i + 1) : rows;
     }
     if (this.max !== null) rows = rows.slice(0, this.max);
     if (this.tail !== null) rows = rows.slice(-this.tail);

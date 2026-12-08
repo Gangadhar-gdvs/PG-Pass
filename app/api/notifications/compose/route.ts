@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { runPool } from '@/lib/server/jobs/pool';
+import { timeBudget } from '@/lib/server/jobs/jobRun';
 import { withErrorHandler, AppError } from '@/lib/server/api/withErrorHandler';
 import { withAuth, AuthContext } from '@/lib/server/api/withAuth';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
@@ -54,10 +56,13 @@ export const POST = withErrorHandler(
 
         let sent = 0;
         let skipped = 0;
-        // Fan out concurrently (bounded by the ≤100 schema cap) to avoid a serial
-        // per-recipient latency pile-up that could time the request out.
-        await Promise.allSettled(
-          (targets as NonNullable<(typeof targets)[number]>[]).map(async (tenant) => {
+        // A few at a time inside a time budget (scale audit S6): all 100 at once
+        // tripped Gmail's per-user rate limit; one by one timed out.
+        const list = targets as NonNullable<(typeof targets)[number]>[];
+        const pool = await runPool(
+          list,
+          8,
+          async (tenant) => {
             const uid = await residentsService.uidForTenant(tenant);
             // Email reaches residents who never installed the app, too.
             await residentEmailService.notice({
@@ -88,10 +93,12 @@ export const POST = withErrorHandler(
               })
               .catch(() => {});
             sent++;
-          })
+          },
+          timeBudget(20_000)
         );
 
-        return NextResponse.json({ sent, skipped });
+        // `notReached`: residents not tried before the time limit (owner can resend to them).
+        return NextResponse.json({ sent, skipped, notReached: list.length - pool.started });
       },
       { key: 'uid', maxRequests: 20, windowSeconds: 60, bucket: 'notif-compose' }
     ),

@@ -11,6 +11,8 @@ import { userNotificationsService } from './userNotifications.service';
 import { residentEmailService } from './residentEmail.service';
 import { pushService } from './push.service';
 import { Timestamp } from 'firebase-admin/firestore';
+import { runPool } from '../jobs/pool';
+import { timeBudget } from '../jobs/jobRun';
 
 const AUDIENCES: NoticeAudience[] = ['all', 'residents', 'staff'];
 
@@ -80,8 +82,14 @@ export class NoticesService {
    * fail notice creation.
    */
   private async fanOutNotifications(notice: Notice): Promise<void> {
+    // Bounded (scale audit S6): in-app + push first (cheap, what most residents
+    // see), then email with whatever time is left, a few at a time so Gmail's
+    // per-user rate limit and the 30 s function limit both hold. The notice is
+    // already saved and listed on every resident's stay page either way.
+    const hasTime = timeBudget(18_000);
     try {
       const targets: Array<{ uid: string; role: 'resident' | 'staff'; url?: string }> = [];
+      let scoped: Awaited<ReturnType<typeof tenantsService.listAllActiveTenants>> = [];
 
       if (notice.audience === 'all' || notice.audience === 'residents') {
         const tenants = await tenantsService.listAllActiveTenants(notice.ownerId);
@@ -89,32 +97,18 @@ export class NoticesService {
         // the room if the notice targets one.
         const noticeProperty = notice.propertyId || notice.ownerId;
         const inProperty = tenants.filter((t) => (t.propertyId || t.ownerId) === noticeProperty);
-        const scoped = notice.roomNumber
-          ? inProperty.filter((t) => t.roomNumber === notice.roomNumber)
-          : inProperty;
+        scoped = notice.roomNumber ? inProperty.filter((t) => t.roomNumber === notice.roomNumber) : inProperty;
 
-        // Email every scoped resident (reaches non-app residents too). Best-effort,
-        // capped, run in parallel. Independent of whether they have an account.
-        const pgName = await this.ownerPgName(notice.ownerId);
-        await Promise.allSettled(
-          scoped.slice(0, 500).map((t) =>
-            residentEmailService.notice({
-              ownerId: notice.ownerId,
-              tenantEmail: t.email,
-              tenantPhone: t.phone,
-              residentUid: t.residentUid,
-              pgName,
-              title: notice.title,
-              body: notice.body,
-            })
-          )
+        const uids: Array<string | null> = new Array(scoped.length).fill(null);
+        await runPool(
+          scoped.map((t, i) => ({ t, i })),
+          20,
+          async ({ t, i }) => {
+            uids[i] = (await residentsService.uidForTenant(t)) ?? null;
+          },
+          hasTime
         );
-
-        const uids = await Promise.all(
-          scoped.map((t) => residentsService.uidForTenant(t))
-        );
-        // Each resident's notice opens THEIR stay (where notices are listed) —
-        // not the notifications page they tapped it from.
+        // Each resident's notice opens THEIR stay (where notices are listed).
         uids.forEach((uid, i) => {
           if (uid) targets.push({ uid, role: 'resident', url: `/resident/tenancy/${scoped[i].id}` });
         });
@@ -127,28 +121,53 @@ export class NoticesService {
 
       // De-dupe (a person could match twice) and cap the fan-out.
       const seen = new Set<string>();
-      const unique = targets.filter((t) => (seen.has(t.uid) ? false : (seen.add(t.uid), true))).slice(0, 500);
+      const unique = targets.filter((t) => (seen.has(t.uid) ? false : (seen.add(t.uid), true))).slice(0, 1000);
 
-      await Promise.allSettled(
-        unique.map(async (t) => {
+      const inApp = await runPool(
+        unique,
+        10,
+        async (t) => {
+          const url = t.role === 'staff' ? '/notices' : t.url ?? '/resident/home';
           await userNotificationsService.createForUser(t.uid, t.role, {
             type: 'notice',
             title: notice.title,
             body: notice.body,
-            url: t.role === 'staff' ? '/notices' : t.url ?? '/resident/home',
+            url,
             ownerId: notice.ownerId,
             metadata: { noticeId: notice.id },
           });
-          await pushService
-            .sendToUser(t.uid, {
-              title: notice.title,
-              body: notice.body,
-              url: t.role === 'staff' ? '/notices' : t.url ?? '/resident/home',
-              tag: `notice-${notice.id}`,
-            })
-            .catch(() => {});
-        })
+          await pushService.sendToUser(t.uid, { title: notice.title, body: notice.body, url, tag: `notice-${notice.id}` }).catch(() => {});
+        },
+        hasTime
       );
+
+      // Email reaches residents who never installed the app. Best-effort.
+      const pgName = scoped.length ? await this.ownerPgName(notice.ownerId) : '';
+      const mail = await runPool(
+        scoped.slice(0, 1000),
+        5,
+        (t) =>
+          residentEmailService.notice({
+            ownerId: notice.ownerId,
+            tenantEmail: t.email,
+            tenantPhone: t.phone,
+            residentUid: t.residentUid,
+            pgName,
+            title: notice.title,
+            body: notice.body,
+          }),
+        hasTime
+      );
+
+      if (inApp.started < unique.length || mail.started < Math.min(scoped.length, 1000)) {
+        await recordEvent({
+          category: 'comms',
+          level: 'warn',
+          message: `Notice "${notice.title}": delivered in-app to ${inApp.started}/${unique.length}, emailed ${mail.started}/${scoped.length} before the time limit — the rest see it on their stay page`,
+          ownerId: notice.ownerId,
+          targetId: notice.id,
+        });
+      }
     } catch {
       /* best-effort — never block notice creation */
     }

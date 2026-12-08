@@ -280,7 +280,7 @@ deep-link to `/requests?id=…` (owner) and `/resident/requests?id=…` (residen
 - `/join-requests/[id]/messages` `GET POST` (owner or the requesting resident)
 - `/properties` `GET POST` · `/properties/photos` `GET POST PUT` · `/properties/photos/[photoId]` `DELETE`
 - `/beds` `GET POST` · `/beds/[id]` `GET PATCH DELETE` · `/beds/batch` `POST`
-- `/tenants` `GET POST` · `/tenants/[id]` `GET DELETE` · `/tenants/[id]/moveout` · `/tenants/[id]/restore`
+- `/tenants` `GET POST` · `/tenants/[id]` `GET DELETE` · `/tenants/[id]/moveout` · `/tenants/[id]/restore` · `/tenants/[id]/transfer` (move to another bed, same stay — owner / staff with Residents) · `/tenants/[id]/rent-revision` (new rent from a month; Residents permission) · `/tenants/[id]/advance` (several months paid at once; Rent permission)
 - `/rent` `GET POST` · `/rent/[id]/confirm` · `/partial` · `/reverse` · `/reminded` · `/send-email-reminder` · `/rent/bulk-confirm` · `/rent/send-reminders` · `/rent/defaulters`
 - `/deposits/[tenantId]` `GET POST` · `/deposits/refunds` `GET` · `/deposits/refunds/[depositId]` `PATCH`
 - `/expenses` `GET POST` · `/expenses/[id]` `DELETE`
@@ -487,7 +487,38 @@ renewed) — `subscriptionsService.runExpiryJob`, run by the nightly metrics cro
 
 - **Cron** — `.github/workflows/cron.yml`; each schedule runs only its own job:
   metrics 00:30 IST, backup 02:00 IST, cleanup 03:00 IST; manual dispatch picks
-  one job. Needs repo secrets `APP_URL` and `CRON_SECRET`.
+  one job. Needs repo secrets `APP_URL` and `CRON_SECRET`. Jobs are **resumable**
+  (8 Dec 2026): each call works ≤ 20 s, keeps progress + a lease in `job_runs/*`
+  (`lib/server/jobs/jobRun.ts`) and answers `done: false` until finished; the
+  workflow calls again (max 40). Spark daily budgets in `lib/constants/limits.ts`:
+  billing (`rentGeneration.service.ts`: full pass once per month, then incremental
+  by `updatedAt`) 15k reads, rolling backup 15k reads, cleanup 8k deletes.
+- **Rent over time** — `lib/rentPlan.ts`: a stay has `rentAmountPaise` (now), at most one
+  `scheduledRent` (future revision) and an append-only `rentHistory`; `rentForPeriod()` is
+  what every bill writer uses. Advance months are PAID bills with `prepaid: true`.
+- **Account deletion** — `accountDeletion.service.ts`: resident self-delete is soft
+  (Auth disabled, `deletedAt`, 30-day `restoreUntil`); owner closure is a request to
+  the admin (`owners.closureRequest`). Routes: `POST /api/resident/account/delete`,
+  `POST|DELETE /api/owners/closure-request`.
+- **Mess menu** — `mess_menus/{propertyId}` (server-only; previous version kept on
+  the doc). `GET|PUT /api/mess-menu?propertyId=` (PUT owner only),
+  `GET /api/resident/tenancy/[tenantId]/menu`.
+- **One current stay per resident account** — an app account may have many past stays but only one
+  without a move-out date; `TenantsService.assertNoOtherOpenStay` runs inside the join-confirm and
+  pass-link and restore transactions (409 `OPEN_STAY_EXISTS`). The old PG records the move-out first (it frees the bed at once).
+- **Demo data** — `seed/` (`npm run seed -- --target=emulator|dev|staging`) builds a realistic dataset through
+  the production services only; never imported by the app. See `seed/README.md`.
+- **House rules & terms** — `lib/houseRules.ts` (default catalogue, timings, `ruleLines`),
+  `houseRules.service.ts`, `house_rules/{propertyId}` (server-only, versioned, previous kept).
+  Owner edits in Settings (`GET|PUT /api/house-rules?propertyId=`); shown on the public PG
+  page; **a join request must carry `acceptedRulesVersion` = current version**
+  (`RULES_NOT_ACCEPTED` otherwise) and the stay inherits it (`tenants.rulesAcceptance` +
+  history). Residents accept new/changed versions in the app
+  (`GET|POST /api/resident/tenancy/[tenantId]/rules`) or on the pass page
+  (`POST /api/portal/[token]/rules`, pass + PIN; rules also in the unlock payload).
+- **Free-plan quota** — Firestore `RESOURCE_EXHAUSTED` → HTTP 503 `SERVICE_BUSY`
+  with a friendly message (`withErrorHandler`). Browser errors are de-duplicated and
+  folded into one `system_logs` doc per error per hour (`recordClientLog`).
 - **Local dev** — Firebase emulators (Auth + Firestore, project `demo-pgpass`)
   + dev server on **port 5000** (`npx next dev -p 5000 -H localhost`; on macOS
   AirPlay holds `*:5000`, so bind localhost).

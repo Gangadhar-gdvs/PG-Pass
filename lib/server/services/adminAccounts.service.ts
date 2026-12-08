@@ -46,6 +46,14 @@ export class AdminAccountsService {
       const current = (await adminAuth.getUser(targetId)).customClaims || {};
       await adminAuth.setCustomUserClaims(targetId, { ...current, suspended: suspend, role: 'owner' });
       await ownerRef.update({ accountStatus: newStatus, updatedAt: now });
+      // A suspended PG disappears from public search / its PG page and stops
+      // taking join requests (discovery reads `ownerSuspended` off the property).
+      const props = await adminDb.collection('properties').where('ownerId', '==', targetId).limit(200).get();
+      if (!props.empty) {
+        const batch = adminDb.batch();
+        props.docs.forEach((d) => batch.update(d.ref, { ownerSuspended: suspend, updatedAt: now }));
+        await batch.commit();
+      }
       if (suspend) {
         // End the owner's AND their wardens' live sessions now (rules also stop
         // staff reads of a suspended PG). Reactivation requires a fresh sign-in.

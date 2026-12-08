@@ -19,12 +19,16 @@ import {
   QuickActionGrid,
   SectionCard,
   ActivityRow,
+  FilterChips,
 } from '@/components/ui/dashboard-kit';
 import { Icon3D, IconBubble, type Icon3DName, type Tint } from '@/components/brand/Icon3D';
 import { ArrowLeft, ArrowRight, Star, Plus, Clock, Building2, CalendarDays, Pin } from 'lucide-react';
 import { RateStaffSection } from '@/components/resident/RateStaffSection';
+import { HouseRulesCard } from '@/components/resident/HouseRulesCard';
 import type { Tenant, RentRecord, MaintenanceTicket, Notice } from '@/types';
 import toast from 'react-hot-toast';
+import { useAsyncData } from '@/hooks/useAsyncData';
+import { DAY_LABEL, MEAL_LABEL, MENU_DAYS, MENU_MEALS, todayMenuDay, type MenuDay, type WeeklyMenu } from '@/lib/messMenu';
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 
@@ -443,6 +447,12 @@ export default function TenancyDetail() {
         )}
       </SectionCard>
 
+      {/* House rules (accept when new or changed) */}
+      <StayHouseRules tenantId={tenantId} />
+
+      {/* Weekly mess menu of this PG (roadmap, 8 Dec 2026) */}
+      <StayMessMenu tenantId={tenantId} />
+
       {/* Notices from the PG owner */}
       <div id="notices" className="scroll-mt-24">
         <SectionCard title="Latest Notices" icon="megaphone">
@@ -620,5 +630,60 @@ export default function TenancyDetail() {
       {/* Rate individual staff */}
       <RateStaffSection staff={staff || []} />
     </div>
+  );
+}
+
+/** Today's meals (and the rest of the week) from the PG's mess menu; hidden when none is set. */
+function StayMessMenu({ tenantId }: { tenantId: string }) {
+  const { data } = useAsyncData(
+    () => apiGet<{ menu: { menu: WeeklyMenu; note: string } | null }>(`/api/resident/tenancy/${tenantId}/menu`).catch(() => ({ menu: null })),
+    [tenantId]
+  );
+  const [day, setDay] = useState<MenuDay>(() => todayMenuDay());
+  const m = data?.menu;
+  if (!m) return null;
+  const today = todayMenuDay();
+  return (
+    <SectionCard title={day === today ? "Today's menu" : `Menu · ${DAY_LABEL[day]}`} icon="calendar" bodyClassName="space-y-3">
+      <FilterChips options={MENU_DAYS.map((d) => ({ value: d, label: d === today ? 'Today' : DAY_LABEL[d] }))} value={day} onChange={setDay} />
+      <div className="divide-y divide-line">
+        {MENU_MEALS.filter((k) => m.menu[day][k]).map((k) => (
+          <div key={k} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+            <span className="shrink-0 text-[12.5px] font-bold text-muted">{MEAL_LABEL[k]}</span>
+            <span className="text-right text-[13.5px] font-semibold text-ink">{m.menu[day][k]}</span>
+          </div>
+        ))}
+        {MENU_MEALS.every((k) => !m.menu[day][k]) && <p className="text-[13px] font-medium text-muted">No menu set for this day.</p>}
+      </div>
+      {m.note && <p className="text-[12.5px] font-medium text-ink-2/80">{m.note}</p>}
+    </SectionCard>
+  );
+}
+
+/** The PG's house rules for this stay, with the accept step when needed. */
+function StayHouseRules({ tenantId }: { tenantId: string }) {
+  type Rules = { version: number; lines: string[]; accepted: { version: number; at: string } | null; needsAcceptance: boolean };
+  const { data, reload } = useAsyncData(
+    () => apiGet<{ rules: Rules | null }>(`/api/resident/tenancy/${tenantId}/rules`).catch(() => ({ rules: null })),
+    [tenantId]
+  );
+  const rules = data?.rules;
+  if (!rules) return null;
+  return (
+    <HouseRulesCard
+      key={`${rules.version}-${rules.needsAcceptance}`}
+      rules={rules}
+      onAccept={async (version) => {
+        try {
+          await apiPost(`/api/resident/tenancy/${tenantId}/rules`, { version });
+          toast.success('Thanks — house rules accepted');
+          reload();
+        } catch (e: unknown) {
+          toast.error(errorMessage(e, 'Could not save. Please try again.'));
+          reload();
+          throw e;
+        }
+      }}
+    />
   );
 }

@@ -43,7 +43,9 @@ export const POST = withErrorHandler(
 
       return NextResponse.json({ success: true, ticket }, { status: 201 });
     },
-    { tier: 'sensitive', key: 'ip', maxRequests: 10, windowSeconds: 60 }
+    // Per IP, NAT-friendly (residents share the PG Wi-Fi — scale audit S9);
+    // each call also needs a valid pass + PIN, which has its own lockout.
+    { tier: 'sensitive', key: 'ip', maxRequests: 30, windowSeconds: 60 }
   )
 );
 

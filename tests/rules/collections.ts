@@ -55,6 +55,9 @@ export const SERVER_ONLY = [
   'utr_claims',
   'rate_limits',
   'idempotency_keys',
+  'job_runs',
+  'house_rules', // PG rules & timings — served by /api/house-rules + public/stay/pass routes
+  'mess_menus', // weekly food menu — served by /api/mess-menu + resident tenancy route
   'property_photos', // R-S1/R-S2: public data is served as DTOs by /api/discover + /api/reviews
   'pg_reviews',
   'push_tokens', // FCM device tokens — written/read only by push.service

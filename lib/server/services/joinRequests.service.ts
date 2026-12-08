@@ -1,4 +1,5 @@
 import 'server-only';
+import { houseRulesService } from './houseRules.service';
 import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -94,11 +95,23 @@ export class JoinRequestsService {
     message?: string;
     preferredSharing?: string;
     preferredMoveIn?: string;
+    /** The house-rules version the resident read and accepted (required when the PG has rules). */
+    acceptedRulesVersion?: number;
   }) {
     const residentSnap = await adminDb.collection('residents').doc(params.residentUid).get();
     if (!residentSnap.exists) throw new AppError(404, 'Resident profile not found');
     const resident = residentSnap.data()!;
     const listing = await discoveryService.getListing(params.propertyId); // listed PGs only
+
+    // House rules: the resident must accept the PG's CURRENT rules to ask to join.
+    const rules = await houseRulesService.publicFor(params.propertyId, listing.ownerId);
+    if (rules && params.acceptedRulesVersion !== rules.version) {
+      throw new AppError(
+        400,
+        params.acceptedRulesVersion ? 'The PG just updated its house rules — please read and accept them again.' : 'Please read and accept the PG’s house rules first.',
+        'RULES_NOT_ACCEPTED'
+      );
+    }
 
     const now = Timestamp.now();
     // A NEW request id each time: a closed request (and its message thread)
@@ -115,6 +128,7 @@ export class JoinRequestsService {
       preferredSharing: params.preferredSharing || undefined,
       preferredMoveIn: params.preferredMoveIn || undefined,
       status: 'pending',
+      ...(rules ? { rulesAcceptedVersion: rules.version, rulesAcceptedAt: new Date().toISOString() } : {}),
       unreadOwner: 0,
       unreadResident: 0,
       createdAt: now,

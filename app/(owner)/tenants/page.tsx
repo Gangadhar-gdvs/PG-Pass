@@ -32,6 +32,7 @@ import { copyText } from '@/lib/client/clipboard';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { canAccessPage } from '@/lib/constants/navAccess';
+import { LIVE_LIST_LIMIT } from '@/lib/constants/limits';
 
 /* Round icon links (call / open portal / WhatsApp). Mobile keeps the 44px
    touch target; desktop table rows use a tighter 36px. */
@@ -81,7 +82,7 @@ export default function TenantsPage() {
   const canExport = role !== 'staff';
   // The live directory listener is capped at 100 residents (rules bound list
   // queries); say so instead of implying "100 total".
-  const atListCap = tenants.length >= 100;
+  const atListCap = tenants.length >= LIVE_LIST_LIMIT;
   // Living here now vs moved out (kept in the directory as history).
   const movedOutCount = tenants.filter((t) => !!t.moveOutDate).length;
   const livingCount = tenants.length - movedOutCount;
@@ -252,7 +253,7 @@ export default function TenantsPage() {
         highlight="Directory"
         subtitle={
           atListCap
-            ? 'Active leaseholders, private portal URLs, and deposit ledger (showing the first 100 residents).'
+            ? `Active leaseholders, private portal URLs, and deposit ledger (showing the first ${LIVE_LIST_LIMIT} residents).`
             : `Active leaseholders, private portal URLs, and deposit ledger (${livingCount} living here${
                 movedOutCount ? ` · ${movedOutCount} moved out` : ''
               }).`
@@ -270,8 +271,8 @@ export default function TenantsPage() {
       {atListCap && !loading && (
         <InfoBanner
           tone="brand"
-          title="Showing the first 100 residents"
-          description={`Your PG has more residents than this list can show at once — search and totals cover these 100 only.${
+          title={`Showing the first ${LIVE_LIST_LIMIT} residents`}
+          description={`Your PG has more residents than this list can show at once — search and totals cover these ${LIVE_LIST_LIMIT} only.${
             canExport ? ' Use Export CSV for the full directory.' : ''
           }`}
         />

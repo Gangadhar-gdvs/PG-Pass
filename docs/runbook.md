@@ -31,12 +31,11 @@ When a resident submits an official data erasure request:
 2. **Move-out Check:** Ensure the tenant has formally moved out and all deposits/dues are settled.
 3. **Execute Erasure:**
    - Soft-delete tenant doc: `await tenantsService.softDeleteTenant(tenantId, ownerId, 'erasure_request')`
-   - Delete all associated B2 photos:
+   - Erase the associated private photos (file + record — a verified legal
+     erasure is the one deliberate permanent removal; the owner's in-app
+     "remove photo" is only a soft delete since 8 Dec 2026):
      ```ts
-     const photos = await adminDb.collection('movein_photos').where('tenantId', '==', tenantId).get();
-     for (const p of photos.docs) {
-       await photosService.deletePhoto(p.id, ownerId);
-     }
+     await photosService.purgeTenantPhotos(tenantId); // retry until { remaining: 0 }
      ```
    - Anonymize tenant PII (name -> `Former Resident`, phone -> `0000000000`).
    - Revoke all portal tokens:
@@ -45,6 +44,22 @@ When a resident submits an official data erasure request:
      for (const t of tokens.docs) await t.ref.delete();
      ```
 4. **Log Immutable Audit:** Write PII-free audit log entry (`action: 'dpdp_erasure_fulfilled'`).
+
+**Resident deleted their own app account (since 8 Dec 2026):** Home → "Delete my
+account" (typed DELETE) turns the account off at once: Firebase Auth user
+*disabled* (not deleted), all devices signed out, open join requests cancelled,
+push devices unlinked, each PG told. `residents/{uid}` keeps `deletedAt`,
+`restoreUntil` (30 days). The PG's stay, bills, deposit and pass link are untouched.
+- **Restore (within 30 days, identity verified):** Firebase Console → Authentication
+  → user → *Enable*; in `residents/{uid}` clear `deletedAt` / `accountStatus`. They
+  sign in again and re-allow notifications.
+- **They also want their data erased:** follow the steps above for each stay.
+
+**Owner asked to close their PG account:** Settings → "Close my PG account" sends
+a request (owner doc `closureRequest`, high-severity admin notification). Contact
+the owner, give them their data (Reports → Export), make sure residents are
+moved out / settled, then suspend the account (Admin → PG → Suspend). The owner
+can withdraw the request until then (kept in `closureHistory`).
 
 **Resident self-service data access (DPDP portability):** a resident can download
 all their own data any time via **"Download my data"** on their home screen →
@@ -84,18 +99,27 @@ all their own data any time via **"Download my data"** on their home screen →
   join_requests, admin_users, maintenance_tickets, notices, staff_tasks, visitors,
   guest_stays, assets, movein_photos, pg_reviews, property_photos, staff_ratings,
   support_threads, owner_notifications, admin_notifications, support_flags,
-  audit_logs, metrics) + `support_threads/*/messages` + **Firebase Auth users**
+  audit_logs, metrics) + `support_threads/*/messages` + `join_requests/*/messages` + **Firebase Auth users**
   (uid, email, phone, name, photo, disabled, email-verified, custom claims,
   federated providers, metadata, and password hash/salt when the Admin SDK returns
   them). Deliberately excluded (`EXCLUDED_FROM_BACKUP`): `rate_limits`,
-  `idempotency_keys`, `portal_lockouts` (ephemeral) and `system_logs` (diagnostics).
+  `idempotency_keys`, `portal_lockouts`, `job_runs` (ephemeral), `push_tokens` and
+  `system_logs` (diagnostics).
   A unit test scans `lib/server` + `app/api` and fails if a collection the server
   writes is neither backed up nor explicitly excluded.
 - **Not in the backup:** B2 object bytes (move-in photos, gallery images, avatars —
   rely on the B2 buckets themselves), and Auth password *hash parameters* (see step 3).
-- **Targets:** RPO ≈ 24 h (nightly). RTO: see the measured drill below. Each run
-  reads every backed-up doc once — on the free tier (50k reads/day) that caps a
-  nightly full backup at roughly 40–45k docs; beyond that budget for a paid plan.
+- **Rolling backup on the free plan (8 Dec 2026):** Spark has no managed backups or
+  PITR and 50k reads/day for the whole app, so a backup *cycle* reads at most
+  `BACKUP_DAILY_READ_BUDGET` (15k) docs a night and continues the next night when the
+  database is bigger. Progress lives in `job_runs/backup`; the workflow calls the
+  route until it answers `done: true`. All objects of a cycle sit under
+  `backups/<cycle start date>/`; big collections are split into parts
+  (`<name>.partNNNN.ndjson.gz.enc`, same manifest `path`). **Restore = import every
+  manifest entry.** The manifest is written last, so a folder without one is an
+  unfinished cycle; use the previous complete one.
+- **Targets:** RPO ≈ 24 h while the database fits one night's budget (~15k docs),
+  then ≈ number of nights per cycle (e.g. 60k docs ≈ 4 nights). RTO: see the drill.
 
 ### Restore drill (run it — emulator, ₹0)
 With the emulators running (`firebase emulators:start --only auth,firestore --project demo-pgpass`):
@@ -207,6 +231,19 @@ Run on staging first, then production. Nothing here is automatic.
    owner Join Requests → accept → chat → confirm room; resident sees the stay on
    Home; admin login (no error flash) → PGs, Residents, System Logs → Inspect.
 
+### One-time notes for the 8 Dec 2026 release (scale audit)
+
+- **Deploy rules AND indexes** (`boundedLiveList`, `job_runs`; 5 new indexes —
+  `owners(plan, subscriptionExpiresAt)`, `rent_records(ownerId, period, status)`,
+  3 × `properties` search). Wait for them to build.
+- **Cron workflow changed**: jobs are resumable and called until `done: true`;
+  each stays inside a Spark daily budget (billing 15k reads, backup 15k reads,
+  cleanup 8k deletes). Expect the first nights to show the one-time search-keys
+  backfill and the month's full billing pass in Admin → System Logs (`cron`).
+- **Quota exhausted** shows users "PGPass is very busy… data is safe" (HTTP 503
+  `SERVICE_BUSY`) until the quota resets (~13:30 IST). Check Firebase Console →
+  Usage; frequent hits mean it's time for a paid plan (owner decision, AGENTS §8).
+
 ### One-time notes for the 5 Dec 2026 release
 
 - **Deploy rules AND indexes**: rules changed (owner/staff docs own-only, beds
@@ -250,3 +287,48 @@ Run on staging first, then production. Nothing here is automatic.
 | A tab reloads by itself after signing in elsewhere | Expected-uid guard (another account took that browser slot) | Normal; the tab shows the account now signed in. Use the account switcher for several accounts. |
 | Admin sees "not an admin account" | Signed in with a non-admin account, or the admin is suspended | Check Admin → Admins (super admin); bootstrap the first admin with `scripts/bootstrapAdmin.ts`. |
 | Bills of a moved-out resident show "Cancelled" | By design | Bills after move-out/delete are cancelled, not deleted; restoring the resident re-opens them. |
+
+### Moving a resident to another bed / removing a gallery photo (8 Dec 2026)
+
+- **Room change:** Rooms & Beds → the resident's bed → **Move bed** → pick a vacant
+  bed → confirm the rent from next month. Same stay: their app link, pass, deposit
+  and history stay. This month's bill is unchanged; next month's follows the new
+  rent. Never move-out + re-add for a room change.
+- **Gallery photo "deleted" but owner wants it off the internet** (privacy): removal
+  in the app is a soft delete (hidden everywhere, file kept). Find the
+  `property_photos` doc (`removed: true`) and delete its `objectKey` from the public
+  B2 bucket by hand; note it in the doc (`fileRemovedAt`).
+
+### Rent changes, advance rent, mess menu (8 Dec 2026)
+
+- **Rent revision:** Rooms & Beds → resident's bed → **Change rent** → new rent +
+  start month (this month … 12 ahead). Unpaid bills from that month follow; paid
+  months keep the old rent. A future start is "scheduled" (`tenants.scheduledRent`)
+  and the nightly job bills it from that month. Every change is in `rentHistory`.
+- **Advance rent:** bed drawer → **Advance rent** → months (1–12) + reference. Each
+  month becomes a PAID bill with its own receipt (`prepaid: true` for future months).
+  If the resident moves out early, the vacate message shows the months/amount to refund.
+- **Mess menu:** Notices → *Weekly mess menu* (owner edits, staff view; one per PG
+  in the switcher). Residents see "Today's menu" on their stay page.
+
+### House rules & terms (8 Dec 2026)
+
+- Owner: **Settings → House rules & timings** (per PG in the switcher): gate / visitor /
+  quiet-hour timings, tick rules from the defaults, add their own, **Publish**. Each
+  save is a new version.
+- New residents must tick "I accept the house rules" on the PG page before *Request to
+  Join*. Residents already living there see "Accept the house rules" on their stay page
+  (app) or pass page, and again after every change. The owner sees each resident's
+  status in the bed drawer ("Accepted · date" / "Not accepted yet").
+- "Resident says they never agreed": `tenants.rulesAcceptance` / `rulesAcceptanceHistory`
+  hold version, time and where (join request / app / pass); `house_rules.previous` holds
+  the prior version's text. Rules are not enforced by code beyond acceptance (it is the
+  owner's agreement with the resident).
+
+### Demo data for dev / staging (8 Dec 2026)
+
+`npm run seed -- --target=staging --yes` loads 8 owners / 12 PGs / ~186 stays through the
+production services (refuses production-looking projects; email/SMS/Gmail off during the run).
+Project, app URL (pass links) and credentials come from `.env.staging` or the command line — never hardcoded.
+Logins + per-account passwords: `seed/output/credentials-<target>-<project>.md` (git-ignored — keep private).
+Re-running replaces the previous demo seed only. Details: `seed/README.md`.

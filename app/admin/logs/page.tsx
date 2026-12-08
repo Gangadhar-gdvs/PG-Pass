@@ -122,6 +122,12 @@ function SystemLogs() {
                       <span className="font-mono font-bold text-ink-2">{log.code || 'UNKNOWN'}</span>
                       <span aria-hidden="true"> · </span>
                       <span className="font-mono">{log.route || '-'}</span>
+                      {(log.count ?? 1) > 1 && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-bold text-ink-2">×{log.count} this hour</span>
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>

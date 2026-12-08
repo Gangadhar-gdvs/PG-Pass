@@ -50,3 +50,6 @@ pubsub-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# demo seed output (logins + pass links)
+/seed/output

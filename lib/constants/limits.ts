@@ -1,6 +1,24 @@
 // Pagination limits
 export const PAGE_SIZE_DEFAULT = 25;
 export const MAX_LIST_LIMIT = 100;
+/**
+ * Live (onSnapshot) window for an owner's beds, residents and one month's bills.
+ * Must cover the largest plan (Pro: 500 beds) with headroom, and equal
+ * `boundedLiveList()` in firestore.rules. A list that fills the window shows a
+ * "showing the first N" notice instead of silently dropping rows.
+ */
+export const LIVE_LIST_LIMIT = 1000;
+
+/**
+ * Spark free plan budgets for the nightly jobs (scale audit, 8 Dec 2026). Spark
+ * allows 50k reads / 20k writes / 20k deletes per day for the WHOLE app, and has
+ * no TTL, managed backups or PITR — so our own jobs must leave most of the
+ * quota to real users and finish big workloads over several nights.
+ */
+export const BACKUP_DAILY_READ_BUDGET = 15_000; // rolling B2 backup
+export const BACKUP_PART_DOCS = 2_000; // docs per backup object
+export const CLEANUP_DAILY_DELETE_BUDGET = 8_000; // retention cleanup
+export const RENTGEN_DAILY_READ_BUDGET = 15_000; // next month's bills (≈2 reads per resident)
 
 // Plan tier limits: maxBeds, maxPhotos, maxStaff
 export const PLAN_LIMITS = {

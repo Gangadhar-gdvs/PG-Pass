@@ -41,21 +41,48 @@ export default function DiscoverPage() {
   // Client-side narrowing of the returned results by PG type (no extra fetch).
   const [category, setCategory] = useState<string>(ALL);
 
-  const search = useCallback(async () => {
-    setLoading(true);
-    try {
+  // Results come in pages (a city can have thousands of PGs): `nextCursor`
+  // fetches the next page for the SAME search.
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const queryString = useCallback(
+    (cursor?: string) => {
       const qs = new URLSearchParams();
       if (q.trim()) qs.set('q', q.trim());
       if (city.trim()) qs.set('city', city.trim());
-      const data = await apiGet<{ listings?: typeof listings }>(`/api/discover?${qs.toString()}`);
+      if (cursor) qs.set('cursor', cursor);
+      return qs.toString();
+    },
+    [q, city]
+  );
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const data = await apiGet<{ listings?: typeof listings; nextCursor?: string | null }>(`/api/discover?${queryString(nextCursor)}`);
+      const seen = new Set(listings.map((l) => l.propertyId));
+      setListings([...listings, ...(data.listings || []).filter((l) => !seen.has(l.propertyId))]);
+      setNextCursor(data.nextCursor ?? null);
+    } catch (e: unknown) {
+      toast.error(errorMessage(e, 'Could not load more PGs'));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const search = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiGet<{ listings?: typeof listings; nextCursor?: string | null }>(`/api/discover?${queryString()}`);
       setListings(data.listings || []);
+      setNextCursor(data.nextCursor ?? null);
       setLoadError(null);
     } catch (e: unknown) {
       setLoadError(errorMessage(e, 'We couldn’t load PGs right now. Please try again.'));
     } finally {
       setLoading(false);
     }
-  }, [q, city]);
+  }, [queryString]);
 
   useEffect(() => {
     // Defer so setState runs after commit, not in the effect body (cascading-render lint rule).
@@ -69,11 +96,11 @@ export default function DiscoverPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const join = async (propertyId: string) => {
+  const join = async (propertyId: string, acceptedRulesVersion?: number) => {
     if (joiningId) return;
     setJoiningId(propertyId);
     try {
-      await apiPost(`/api/discover/${propertyId}/join`, {});
+      await apiPost(`/api/discover/${propertyId}/join`, acceptedRulesVersion ? { acceptedRulesVersion } : {});
       toast.success('Request sent! Track it — and chat once the owner accepts — in “Requests”.');
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'Could not send request'));
@@ -206,6 +233,11 @@ export default function DiscoverPage() {
               </div>
             </button>
           ))}
+          {nextCursor && (
+            <Button variant="outline" className="w-full" disabled={loadingMore} onClick={loadMore}>
+              {loadingMore ? 'Loading…' : 'Show more PGs'}
+            </Button>
+          )}
         </div>
       )}
 

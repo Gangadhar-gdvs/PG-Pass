@@ -264,8 +264,16 @@ function LoginFormContent() {
       console.error('Email auth error:', err);
       const code = authErrorCode(err);
 
-      // Report technical diagnostics to system logs
-      if (code !== 'auth/wrong-password' && code !== 'auth/user-not-found' && code !== 'auth/invalid-credential') {
+      // Report technical diagnostics to system logs — not expected outcomes
+      // (wrong password, a turned-off account, or a session the server refused
+      // on purpose: suspended account, staff access off, rate limit).
+      const expected =
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/user-disabled' ||
+        err instanceof SessionError;
+      if (!expected) {
         reportClientError({
           message: errorMessage(err, 'Email authentication failed'),
           code: code || 'EMAIL_AUTH_ERROR',
@@ -280,6 +288,8 @@ function LoginFormContent() {
         msg = 'Email sign-in is temporarily unavailable. Please contact support.';
       } else if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         msg = 'Invalid email or password. Please try again.';
+      } else if (code === 'auth/user-disabled') {
+        msg = 'This account was deleted or turned off. To restore it (within 30 days of deleting), contact PGPass support.';
       } else if (code === 'auth/email-already-in-use') {
         msg = 'An account with this email already exists. Please sign in instead.';
       } else if (code === 'auth/weak-password') {

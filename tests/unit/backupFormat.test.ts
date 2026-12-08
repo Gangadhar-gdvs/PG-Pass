@@ -46,6 +46,7 @@ const h = vi.hoisted(() => ({
   store: new Map<string, Record<string, unknown>>(),
   users: [] as Record<string, unknown>[],
   collectionCalls: [] as string[],
+  jobs: new Map<string, unknown>(),
 }));
 
 // ---- in-memory Firestore: just the surface exportCollectionDocs uses ----
@@ -59,7 +60,7 @@ function fakeCollection(colPath: string) {
       .map(([p, d]): Snap => ({ id: p.split('/').pop()!, ref: { path: p }, data: () => d }));
   const query = (after: string | null, lim: number) => ({
     limit: (n: number) => query(after, n),
-    startAfter: (s: Snap) => query(s.ref.path, lim),
+    startAfter: (s: Snap | string) => query(typeof s === 'string' ? `${colPath}/${s}` : s.ref.path, lim),
     get: async () => {
       const all = docs();
       const start = after ? all.findIndex((d) => d.ref.path === after) + 1 : 0;
@@ -79,12 +80,37 @@ function fakeCollection(colPath: string) {
   };
 }
 const fakeDocRef = (docPath: string) => ({ path: docPath, collection: (sub: string) => fakeCollection(`${docPath}/${sub}`) });
+/** collectionGroup(name): every doc whose parent collection is `name`, ordered by full path. */
+function fakeCollectionGroup(name: string) {
+  const docs = () =>
+    [...h.store.entries()]
+      .filter(([p]) => {
+        const seg = p.split('/');
+        return seg.length >= 4 && seg.length % 2 === 0 && seg[seg.length - 2] === name;
+      })
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([p, d]): Snap => ({ id: p.split('/').pop()!, ref: { path: p }, data: () => d }));
+  const query = (after: string | null, lim: number) => ({
+    limit: (n: number) => query(after, n),
+    startAfter: (path: string) => query(path, lim),
+    get: async () => {
+      const all = docs();
+      const page = all.filter((d) => !after || d.ref.path > after).slice(0, lim);
+      return { docs: page, size: page.length, empty: page.length === 0 };
+    },
+  });
+  return { orderBy: () => query(null, Infinity) };
+}
 
 vi.mock('@/lib/server/firebase-admin', () => ({
   adminDb: {
     collection: (name: string) => {
       h.collectionCalls.push(name);
       return fakeCollection(name);
+    },
+    collectionGroup: (name: string) => {
+      h.collectionCalls.push(`*/${name}`);
+      return fakeCollectionGroup(name);
     },
   },
   adminAuth: {
@@ -107,6 +133,16 @@ vi.mock('@/lib/server/services/systemLogs.service', () => ({
 vi.mock('@/lib/server/api/withCronAuth', () => ({ withCronAuth: <T>(fn: T) => fn }));
 vi.mock('@/lib/server/api/withErrorHandler', () => ({ withErrorHandler: <T>(fn: T) => fn }));
 vi.mock('@/lib/env', () => ({ env: h.env }));
+// Job progress (job_runs/backup) in memory; each test starts a fresh cycle.
+vi.mock('@/lib/server/jobs/jobRun', () => ({
+  CRON_WORK_MS: 20_000,
+  timeBudget: () => () => true,
+  acquireJob: async (id: string, initial: object) => ({
+    state: (h.jobs.get(id) as object | undefined) ?? initial,
+    save: async (s: object) => void h.jobs.set(id, structuredClone(s)),
+    release: async (s: object) => void h.jobs.set(id, structuredClone(s)),
+  }),
+}));
 
 // ---- fixture ----
 const T1 = new Timestamp(1764200000, 123000000);
@@ -172,6 +208,7 @@ beforeEach(() => {
   h.uploads.clear();
   h.events.length = 0;
   h.collectionCalls.length = 0;
+  h.jobs.clear();
   h.store.clear();
   for (const [p, d] of Object.entries(FIXTURE)) h.store.set(p, d);
   h.users = USERS as unknown as Record<string, unknown>[];

@@ -42,6 +42,8 @@ interface Detail {
   photos: DetailPhoto[];
   reviews: DetailReview[];
   contact: { phone: string | null; address: string | null; amenities: string[]; foodCuisine: string | null };
+  /** The PG's house rules — must be accepted to ask to join (null = none set). */
+  houseRules?: { version: number; lines: string[] } | null;
 }
 
 /**
@@ -90,7 +92,7 @@ export function PgDetailDrawer({
 }: {
   propertyId: string | null;
   onClose: () => void;
-  onJoin: (propertyId: string) => void;
+  onJoin: (propertyId: string, acceptedRulesVersion?: number) => void;
   joiningId: string | null;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -98,6 +100,8 @@ export function PgDetailDrawer({
   const [myRating, setMyRating] = useState(0);
   const [myText, setMyText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // "I accept the house rules" — per PG + rules version.
+  const [acceptedFor, setAcceptedFor] = useState<string | null>(null);
 
   useEffect(() => {
     // Defer so setState runs after commit, not in the effect body (cascading-render lint rule).
@@ -155,14 +159,34 @@ export function PgDetailDrawer({
       width="lg"
       footer={
         detail ? (
-          <Button
-            variant="solid"
-            size="full"
-            loading={joiningId === detail.listing.propertyId}
-            onClick={() => onJoin(detail.listing.propertyId)}
-          >
-            Request to Join this PG
-          </Button>
+          <div className="w-full space-y-2">
+            {detail.houseRules && (
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-left text-[13px] font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-5 w-5 accent-[var(--color-brand)]"
+                  checked={acceptedFor === `${detail.listing.propertyId}:${detail.houseRules.version}`}
+                  onChange={(e) => setAcceptedFor(e.target.checked ? `${detail.listing.propertyId}:${detail.houseRules!.version}` : null)}
+                />
+                <span>
+                  I have read and accept this PG’s{' '}
+                  <a href="#pg-house-rules" className="text-brand-700 underline underline-offset-2">
+                    house rules
+                  </a>
+                  .
+                </span>
+              </label>
+            )}
+            <Button
+              variant="solid"
+              size="full"
+              loading={joiningId === detail.listing.propertyId}
+              disabled={!!detail.houseRules && acceptedFor !== `${detail.listing.propertyId}:${detail.houseRules.version}`}
+              onClick={() => onJoin(detail.listing.propertyId, detail.houseRules?.version)}
+            >
+              Request to Join this PG
+            </Button>
+          </div>
         ) : undefined
       }
     >
@@ -247,6 +271,18 @@ export function PgDetailDrawer({
               </div>
             )}
           </div>
+
+          {/* House rules — read before asking to join */}
+          {detail.houseRules && (
+            <section id="pg-house-rules" className="app-card scroll-mt-4 space-y-2 p-4">
+              <SectionHeader title="House rules" icon="doc" />
+              <ol className="list-decimal space-y-1.5 pl-5 text-[13.5px] leading-relaxed text-ink">
+                {detail.houseRules.lines.map((l, i) => (
+                  <li key={i}>{l}</li>
+                ))}
+              </ol>
+            </section>
+          )}
 
           {/* Amenities */}
           {detail.contact.amenities.length > 0 && (

@@ -27,6 +27,10 @@ service cloud.firestore {
         && ('ownerId' in request.auth.token && request.auth.token.ownerId == ownerId);
     }
     function boundedList() { return request.query.limit <= 100; } // MAX_LIST_LIMIT
+    // The owner console streams a whole PG's beds / residents / this month's
+    // bills live. Pro sells 500 beds, so those three lists get a larger window
+    // (LIVE_LIST_LIMIT in lib/constants/limits.ts) — scale audit S1, 8 Dec 2026.
+    function boundedLiveList() { return request.query.limit <= 1000; }
 
     // Staff = claims say so (free) AND the live staff/{uid} doc agrees: it exists,
     // belongs to this owner and is active. Reading the doc (1 billed read per
@@ -93,7 +97,7 @@ service cloud.firestore {
       // Beds carry a resident snapshot (name + phone): staff need a residents /
       // rent / beds / guests permission. Others get a redacted copy via the API.
       allow get:   if canReadOwnerScopeWith(resource.data.ownerId, bedPerms());
-      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, bedPerms()) && boundedList();
+      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, bedPerms()) && boundedLiveList();
       allow write: if false;
     }
 
@@ -101,7 +105,7 @@ service cloud.firestore {
     // tenancy permission (manage_tenants or collect_rent).
     match /tenants/{tenantId} {
       allow get:   if canReadOwnerScopeWith(resource.data.ownerId, tenancyPerms());
-      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, tenancyPerms()) && boundedList();
+      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, tenancyPerms()) && boundedLiveList();
       allow write: if false;
     }
 
@@ -113,7 +117,7 @@ service cloud.firestore {
 
     match /rent_records/{recordId} {
       allow get:   if canReadOwnerScopeWith(resource.data.ownerId, tenancyPerms());
-      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, tenancyPerms()) && boundedList();
+      allow list:  if canReadOwnerScopeWith(resource.data.ownerId, tenancyPerms()) && boundedLiveList();
       allow write: if false; // transitions happen strictly in rent.service.ts (§10.1)
     }
 
@@ -257,6 +261,9 @@ service cloud.firestore {
     match /utr_claims/{claimId}         { allow read, write: if false; }
     match /rate_limits/{key}            { allow read, write: if false; }
     match /idempotency_keys/{key}       { allow read, write: if false; }
+    match /house_rules/{propertyId}    { allow read, write: if false; } // served via /api/house-rules, discovery, stay + pass routes
+    match /mess_menus/{propertyId}     { allow read, write: if false; } // served via /api/mess-menu
+    match /job_runs/{jobId}             { allow read, write: if false; } // nightly-job progress (lib/server/jobs/jobRun.ts)
     match /push_tokens/{hash}           { allow read, write: if false; }
     // In-app notification center — served via /api/notifications (per-recipient
     // filtered server-side); no direct client access.

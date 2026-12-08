@@ -17,6 +17,10 @@ on:
         type: choice
         options: [metrics, backup, cleanup]
 
+# Jobs are RESUMABLE (scale audit, 8 Dec 2026): each call works ≤ 20 s, saves
+# its progress in Firestore (job_runs/*) and answers {"done": false} until the
+# night's work is finished — within the Spark free-plan daily budgets. The step
+# below calls again until done (max 40 calls ≈ 15 min of Actions time).
 # Each schedule runs ONLY its own job. (Previously every trigger ran all three,
 # so the full-database backup ran 3x/day against the free-tier read quota.)
 # `curl -f` failures now fail the workflow run instead of being echoed away, so
@@ -26,25 +30,52 @@ jobs:
     if: github.event.schedule == '0 19 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'metrics')
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Metrics Job
+      - name: Run metrics + rent generation until done
+        env:
+          APP_URL: ${{ secrets.APP_URL || 'https://pgpass.in' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          curl -f -sS -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/metrics" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+          for i in $(seq 1 40); do
+            body=$(curl -f -sS -X POST "$APP_URL/api/cron/metrics" -H "Authorization: Bearer $CRON_SECRET")
+            echo "call $i: $body"
+            if echo "$body" | jq -e '.done == true' > /dev/null; then exit 0; fi
+            # busy = another run holds the lease; wait for it
+            if echo "$body" | jq -e '.busy == true' > /dev/null; then sleep 30; else sleep 2; fi
+          done
+          echo "::warning::/api/cron/metrics not finished after 40 calls — it resumes on the next run"
 
   backup:
     if: github.event.schedule == '30 20 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'backup')
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Backup Job
+      - name: Run rolling backup until done for today
+        env:
+          APP_URL: ${{ secrets.APP_URL || 'https://pgpass.in' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          curl -f -sS -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/backup" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+          for i in $(seq 1 40); do
+            body=$(curl -f -sS -X POST "$APP_URL/api/cron/backup" -H "Authorization: Bearer $CRON_SECRET")
+            echo "call $i: $body"
+            if echo "$body" | jq -e '.done == true' > /dev/null; then exit 0; fi
+            # busy = another run holds the lease; wait for it
+            if echo "$body" | jq -e '.busy == true' > /dev/null; then sleep 30; else sleep 2; fi
+          done
+          echo "::warning::/api/cron/backup not finished after 40 calls — it resumes on the next run"
 
   cleanup:
     if: github.event.schedule == '30 21 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'cleanup')
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Cleanup Job
+      - name: Run retention cleanup until done
+        env:
+          APP_URL: ${{ secrets.APP_URL || 'https://pgpass.in' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          curl -f -sS -X POST "${{ secrets.APP_URL || 'https://pgpass.in' }}/api/cron/cleanup" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+          for i in $(seq 1 40); do
+            body=$(curl -f -sS -X POST "$APP_URL/api/cron/cleanup" -H "Authorization: Bearer $CRON_SECRET")
+            echo "call $i: $body"
+            if echo "$body" | jq -e '.done == true' > /dev/null; then exit 0; fi
+            # busy = another run holds the lease; wait for it
+            if echo "$body" | jq -e '.busy == true' > /dev/null; then sleep 30; else sleep 2; fi
+          done
+          echo "::warning::/api/cron/cleanup not finished after 40 calls — it resumes on the next run"

@@ -10,6 +10,7 @@ const joinSchema = z.object({
   message: z.string().max(300).optional(),
   preferredSharing: z.enum(['1', '2', '3', '4', '5', '6']).optional(),
   preferredMoveIn: z.string().refine(isValidIsoDate, 'Pick a valid move-in date').optional(),
+  acceptedRulesVersion: z.number().int().min(1).optional(),
 });
 
 // A logged-in resident asks to join a listed PG. Nothing is allocated: the

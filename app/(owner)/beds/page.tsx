@@ -27,6 +27,7 @@ import { PeriodPicker } from '@/components/owner/beds/PeriodPicker';
 import { BedDetailDrawer, type BedPermissions } from '@/components/owner/beds/BedDetailDrawer';
 import { useBedRentActions, type BedRentEvent } from '@/components/owner/beds/useBedRentActions';
 import { labelPeriod, occupancyKind } from '@/components/owner/beds/bedStatus';
+import { LIVE_LIST_LIMIT } from '@/lib/constants/limits';
 
 // The 4-step wizard is only opened to add rooms — load it on demand.
 const PropertySetupWizard = dynamic(
@@ -268,6 +269,14 @@ function RoomsAndBeds({ params }: { params: Awaited<SearchParams> }) {
           icon="users"
           title="Resident & rent details are hidden for your account"
           description="You can see the bed inventory. Ask the PG owner to grant the Residents or Rent permission to see residents, dues and payments."
+        />
+      )}
+
+      {beds.length >= LIVE_LIST_LIMIT && (
+        <InfoBanner
+          tone="brand"
+          title={`Showing the first ${LIVE_LIST_LIMIT} beds`}
+          description="This PG has more beds than one screen can show live. Pick a single property in the switcher to see all of its beds."
         />
       )}
 

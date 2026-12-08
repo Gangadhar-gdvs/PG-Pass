@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { Bed, Tenant, RentRecord, SupportMessage, SupportThread } from '@/types';
 import { config } from './config';
+import { LIVE_LIST_LIMIT } from './constants/limits';
 
 /**
  * CLIENT-SIDE READ SUBSCRIPTIONS ONLY.
@@ -66,14 +67,14 @@ export function subscribeToOwnerBeds(
   }
 
   // Soft-deleted beds are excluded IN the query (every bed is written with an
-  // explicit `deletedAt: null`), so they never use up slots in the 100-doc
+  // explicit `deletedAt: null`), so they never use up slots in the live
   // window. Equality-only filters — no composite index needed.
   const constraints: QueryConstraint[] = [
     where('ownerId', '==', ownerId),
     where('deletedAt', '==', null),
   ];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
-  constraints.push(limit(100)); // conforms to firestore.rules boundedList (<=100)
+  constraints.push(limit(LIVE_LIST_LIMIT)); // = firestore.rules boundedLiveList()
   const q = query(collection(ownerDb(), 'beds'), ...constraints);
 
   return onSnapshot(
@@ -108,7 +109,7 @@ export function subscribeToOwnerTenants(
     where('deletedAt', '==', null),
   ];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
-  constraints.push(limit(100));
+  constraints.push(limit(LIVE_LIST_LIMIT));
   const q = query(collection(ownerDb(), 'tenants'), ...constraints);
 
   return onSnapshot(
@@ -142,7 +143,7 @@ export function subscribeToOwnerRentRecords(
     where('period', '==', period),
   ];
   if (propertyId) constraints.push(where('propertyId', '==', propertyId));
-  constraints.push(limit(100));
+  constraints.push(limit(LIVE_LIST_LIMIT));
   const q = query(collection(ownerDb(), 'rent_records'), ...constraints);
 
   return onSnapshot(

@@ -5,6 +5,8 @@ import { AppError } from '../api/withErrorHandler';
 import { BED_STATUS } from '@/lib/constants/status';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
 import { Timestamp } from 'firebase-admin/firestore';
+import { getCurrentPeriod, shiftPeriodBy } from '@/lib/utils';
+import { withBaseRent } from '@/lib/rentPlan';
 
 /** A new bed doc as written to Firestore: the tenant fields are explicitly
  *  `null` (so a merge-revive clears any stale occupancy) rather than absent. */
@@ -257,9 +259,21 @@ export class BedsService {
     ownerId: string,
     data: Partial<Pick<Bed, 'roomNumber' | 'bedLabel' | 'rentAmountPaise' | 'status'>>
   ): Promise<Bed> {
-    await this.getBed(bedId, ownerId); // ownership + not-deleted (404/403)
+    const before = await this.getBed(bedId, ownerId); // ownership + not-deleted (404/403)
     const ref = adminDb.collection('beds').doc(bedId);
     let merged!: Bed;
+    // A new price for an OCCUPIED bed is that resident's rent from next month:
+    // their unpaid bills from next month on follow it (same rule as a rent
+    // revision; this month's bill stays as raised). Read before the transaction.
+    const nextPeriod = shiftPeriodBy(getCurrentPeriod(), 1);
+    const futureBillRefs =
+      data.rentAmountPaise !== undefined && before.tenantId
+        ? (
+            await adminDb.collection('rent_records').where('ownerId', '==', ownerId).where('tenantId', '==', before.tenantId).limit(240).get()
+          ).docs
+            .filter((d) => (d.data().period || '') >= nextPeriod)
+            .map((d) => d.ref)
+        : [];
 
     // Read-check-write in ONE transaction: a concurrent "add resident" can't
     // slip in between the status check and this update.
@@ -296,6 +310,7 @@ export class BedsService {
       const rentChanged = data.rentAmountPaise !== undefined && data.rentAmountPaise !== bed.rentAmountPaise;
       const occupantRef = rentChanged && bed.tenantId ? adminDb.collection('tenants').doc(bed.tenantId) : null;
       const occupant = occupantRef ? await tx.get(occupantRef) : null;
+      const futureBills = occupantRef && futureBillRefs.length ? await tx.getAll(...futureBillRefs) : [];
 
       const updatePayload: Partial<Bed> = {
         ...data,
@@ -309,8 +324,30 @@ export class BedsService {
         tx.update(occupantRef, {
           rentAmountPaise: data.rentAmountPaise,
           monthlyRent: Math.round((data.rentAmountPaise ?? 0) / 100),
+          // A direct price edit replaces any pending revision; logged in history.
+          scheduledRent: null,
+          rentHistory: [
+            ...((o.rentHistory as unknown[] | undefined) ?? []),
+            {
+              kind: 'bed_price',
+              fromPaise: (o.rentAmountPaise as number | undefined) ?? bed.rentAmountPaise ?? null,
+              toPaise: data.rentAmountPaise,
+              effectivePeriod: nextPeriod,
+              reason: null,
+              by: ownerId,
+              at: new Date().toISOString(),
+            },
+          ].slice(-100),
           updatedAt: Timestamp.now(),
         });
+      }
+      if (occupantRef && o && o.ownerId === ownerId && !o.deletedAt && !o.moveOutDate && data.rentAmountPaise) {
+        for (const b of futureBills) {
+          const bill = b.data();
+          if (!b.exists || !bill || bill.tenantId !== bed.tenantId) continue;
+          if (bill.status !== 'pending' || (bill.amountPaidPaise ?? 0) > 0) continue; // paid / part-paid = history
+          tx.update(b.ref, { ...withBaseRent(bill, data.rentAmountPaise), updatedAt: Timestamp.now() });
+        }
       }
       merged = { ...bed, ...updatePayload };
     });

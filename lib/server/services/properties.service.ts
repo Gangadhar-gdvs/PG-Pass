@@ -1,4 +1,5 @@
 import 'server-only';
+import { searchFields } from '@/lib/searchKeys';
 import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { Property, Owner } from '@/types';
@@ -61,7 +62,7 @@ export class PropertiesService {
         await adminDb
           .collection('properties')
           .doc(ownerId)
-          .set({ ...primary, createdAt: Timestamp.now(), updatedAt: Timestamp.now() }, { merge: true });
+          .set({ ...primary, ...searchFields(primary), createdAt: Timestamp.now(), updatedAt: Timestamp.now() }, { merge: true });
         stored.unshift(primary);
       }
     }

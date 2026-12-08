@@ -1,6 +1,7 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
-import { RentRecord, LineItem } from '@/types';
+import { RentRecord, LineItem, Tenant } from '@/types';
+import { addMonths, PERIOD_RE, periodLabel, rentForPeriod } from '@/lib/rentPlan';
 import { AppError } from '../api/withErrorHandler';
 import { RENT_STATUS, RentStatus } from '@/lib/constants/status';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
@@ -13,7 +14,7 @@ import { userNotificationsService } from './userNotifications.service';
 import { residentEmailService } from './residentEmail.service';
 import { brandedEmail, escapeHtml } from '../email/brandedEmail';
 import { sendFromOwnerGmail } from './gmail.service';
-import { errorMessage, formatCurrency, getCurrentPeriod, tsToMillis } from '@/lib/utils';
+import { errorMessage, formatCurrency, getCurrentPeriod, rentDueDate, tsToMillis } from '@/lib/utils';
 import { hashUtr } from '../security/tokens';
 import { Timestamp, Transaction, DocumentReference } from 'firebase-admin/firestore';
 
@@ -213,23 +214,199 @@ export class RentService {
     ownerId: string,
     propertyId: string,
     ownerRef: DocumentReference,
-    now: Timestamp
+    now: Timestamp,
+    /** Reserve this many consecutive numbers; the FIRST is returned. */
+    count = 1
   ): Promise<number> {
     const propertyRef = adminDb.collection('properties').doc(propertyId);
     const propertyDoc = await transaction.get(propertyRef);
 
     if (propertyDoc.exists) {
-      const nextSeq = (propertyDoc.data()?.nextReceiptSeq ?? 0) + 1;
-      transaction.update(propertyRef, { nextReceiptSeq: nextSeq, updatedAt: now });
-      return nextSeq;
+      const first = (propertyDoc.data()?.nextReceiptSeq ?? 0) + 1;
+      transaction.update(propertyRef, { nextReceiptSeq: first + count - 1, updatedAt: now });
+      return first;
     }
 
     // Legacy fallback: counter on the owner doc.
     const ownerDoc = await transaction.get(ownerRef);
     if (!ownerDoc.exists) throw new AppError(404, 'Owner profile not found');
-    const nextSeq = (ownerDoc.data()?.nextReceiptSeq ?? 0) + 1;
-    transaction.update(ownerRef, { nextReceiptSeq: nextSeq, updatedAt: now });
-    return nextSeq;
+    const first = (ownerDoc.data()?.nextReceiptSeq ?? 0) + 1;
+    transaction.update(ownerRef, { nextReceiptSeq: first + count - 1, updatedAt: now });
+    return first;
+  }
+
+  /**
+   * Advance rent (roadmap, 8 Dec 2026): the resident pays `months` months at
+   * once. Starting at `fromPeriod` (default: the first month from now that
+   * isn't paid yet), each month gets a PAID bill with its own receipt number —
+   * an existing unpaid bill is settled, a month not billed yet is created
+   * already paid (`prepaid: true`; the nightly job then skips it). Already-paid
+   * months are skipped, so N months are always N new receipts. One
+   * transaction: all months or none. A scheduled rent revision is respected.
+   * Moving out later leaves these bills paid — the move-out result reports
+   * them so the owner can refund.
+   */
+  async recordAdvance(
+    ownerId: string,
+    tenantId: string,
+    params: { months: number; fromPeriod?: string; paymentReference?: string; actorUid: string; idempotencyKey?: string }
+  ): Promise<{ periods: string[]; totalPaise: number; firstReceipt: number }> {
+    // A retried request (same key) returns the first result instead of paying
+    // another N months (review fix). Keys expire after 7 days (cleanup cron).
+    const idemRef = params.idempotencyKey
+      ? adminDb.collection('idempotency_keys').doc(`advance_${ownerId}_${tenantId}_${params.idempotencyKey}`)
+      : null;
+    if (idemRef) {
+      const prior = (await idemRef.get()).data();
+      if (prior?.result) return prior.result as { periods: string[]; totalPaise: number; firstReceipt: number };
+    }
+    const months = Math.floor(params.months);
+    if (!(months >= 1 && months <= 12)) throw new AppError(400, 'Advance can be 1 to 12 months');
+    const current = getCurrentPeriod();
+    if (params.fromPeriod && (!PERIOD_RE.test(params.fromPeriod) || params.fromPeriod < current)) {
+      throw new AppError(400, 'Advance starts this month or later');
+    }
+
+    const tenantRef = adminDb.collection('tenants').doc(tenantId);
+    const tenantSnap = await tenantRef.get();
+    const tenant = tenantSnap.data() as Tenant | undefined;
+    if (!tenant || tenant.ownerId !== ownerId) throw new AppError(404, 'Resident not found');
+    if (tenant.deletedAt || tenant.moveOutDate) throw new AppError(400, 'This resident is not living here any more.');
+
+    // Which months: from the start, skipping months already paid.
+    const billsSnap = await adminDb
+      .collection('rent_records')
+      .where('ownerId', '==', ownerId)
+      .where('tenantId', '==', tenantId)
+      .limit(240)
+      .get();
+    const byPeriod = new Map(billsSnap.docs.map((d) => [d.data().period as string, d.data() as RentRecord]));
+    let p = params.fromPeriod ?? current;
+    const periods: string[] = [];
+    for (let guard = 0; periods.length < months && guard < 36; guard++, p = addMonths(p, 1)) {
+      const b = byPeriod.get(p);
+      if (b?.status === RENT_STATUS.PAID) continue;
+      if (b?.status === RENT_STATUS.CANCELLED) throw new AppError(400, `The ${periodLabel(p)} bill was cancelled — record that month separately.`);
+      if (b?.status === RENT_STATUS.VERIFY) throw new AppError(400, `The resident already reported a payment for ${periodLabel(p)} — confirm or reject it first.`);
+      periods.push(p);
+    }
+    if (periods.length < months) throw new AppError(400, 'Could not find enough unpaid months.');
+    if (periods[periods.length - 1] > addMonths(current, 24)) throw new AppError(400, 'Advance can cover up to 24 months ahead.');
+
+    const ownerRef = adminDb.collection('owners').doc(ownerId);
+    const propertyId = tenant.propertyId || ownerId;
+    const refs = periods.map((per) => adminDb.collection('rent_records').doc(`${tenantId}_${per}`));
+    const now = Timestamp.now();
+    let totalPaise = 0;
+    let firstReceipt = 0;
+    let replayed: { periods: string[]; totalPaise: number; firstReceipt: number } | null = null;
+
+    await adminDb.runTransaction(async (tx) => {
+      // All reads first.
+      const [freshSnap, ownerSnap, idemSnap, ...billSnaps] = await Promise.all([
+        tx.get(tenantRef),
+        tx.get(ownerRef),
+        idemRef ? tx.get(idemRef) : Promise.resolve(null),
+        ...refs.map((r) => tx.get(r)),
+      ]);
+      if (idemSnap?.exists) {
+        replayed = idemSnap.data()?.result ?? null;
+        return; // same request already recorded — no writes
+      }
+      const fresh = freshSnap.data() as Tenant | undefined;
+      if (!fresh || fresh.deletedAt || fresh.moveOutDate) throw new AppError(409, 'This resident changed meanwhile — refresh and try again.');
+      // Reserve receipt numbers only for months that need a NEW one (a bill
+      // re-opened after a reversal keeps its receipt) — no gaps in the sequence.
+      const needNew = billSnaps.filter((b) => !b.exists || (b.data() as RentRecord).receiptNumber === undefined).length;
+      const firstNew = needNew > 0 ? await this.nextReceiptSeqInTxn(tx, ownerId, propertyId, ownerRef, now, needNew) : 0;
+      let nextNew = firstNew;
+      const dueDay = ownerSnap.data()?.rentDueDay as number | undefined;
+      totalPaise = 0;
+
+      periods.forEach((per, i) => {
+        const snap = billSnaps[i];
+        const existingReceipt = snap.exists ? (snap.data() as RentRecord).receiptNumber : undefined;
+        const receiptNumber = existingReceipt ?? nextNew++;
+        if (i === 0) firstReceipt = receiptNumber;
+        const reference = params.paymentReference?.trim() || `Advance (${periods.length} months)`;
+        if (snap.exists) {
+          const bill = snap.data() as RentRecord;
+          if (bill.status !== RENT_STATUS.PENDING) throw new AppError(409, `${periodLabel(per)} changed meanwhile — refresh and try again.`);
+          const due = bill.amountDuePaise ?? 0;
+          totalPaise += due - (bill.amountPaidPaise ?? 0);
+          tx.update(snap.ref, {
+            status: RENT_STATUS.PAID,
+            amountPaidPaise: due,
+            paidBeforeSettlePaise: bill.amountPaidPaise ?? 0,
+            receiptNumber,
+            paymentReference: reference,
+            prepaid: per > current,
+            confirmedAt: now,
+            confirmedBy: params.actorUid,
+            updatedAt: now,
+          });
+        } else {
+          const rent = rentForPeriod(fresh, per);
+          if (!rent) throw new AppError(400, 'Set this resident’s monthly rent first.');
+          totalPaise += rent;
+          tx.set(snap.ref, {
+            id: snap.ref.id,
+            ownerId,
+            propertyId,
+            tenantId,
+            tenantName: fresh.name,
+            bedId: fresh.bedId || null,
+            period: per,
+            roomNumber: fresh.roomNumber || 'Unknown',
+            bedLabel: fresh.bedLabel || 'Bed',
+            lineItems: [{ label: 'Base Rent', amountPaise: rent }],
+            prorated: false,
+            amountDuePaise: rent,
+            amountPaidPaise: rent,
+            paidBeforeSettlePaise: 0,
+            status: RENT_STATUS.PAID,
+            prepaid: true,
+            receiptNumber,
+            paymentReference: reference,
+            dueDate: rentDueDate(per, dueDay),
+            confirmedAt: now,
+            confirmedBy: params.actorUid,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      });
+      tx.set(adminDb.collection('audit_logs').doc(), {
+        actorUid: params.actorUid,
+        actorRole: params.actorUid === ownerId ? 'owner' : 'staff',
+        action: 'advance_rent',
+        targetType: 'tenant',
+        targetId: tenantId,
+        ownerId,
+        periods,
+        amountPaise: totalPaise,
+        firstReceipt,
+        createdAt: now,
+      });
+      if (idemRef) {
+        tx.set(idemRef, {
+          result: { periods, totalPaise, firstReceipt },
+          createdAt: now,
+          expiresAt: Timestamp.fromMillis(now.toMillis() + 7 * 24 * 60 * 60 * 1000),
+        });
+      }
+    });
+
+    if (replayed) return replayed;
+    await recordEvent({
+      category: 'payment',
+      message: `Advance rent: ${periods.length} month(s) ${periodLabel(periods[0])}–${periodLabel(periods[periods.length - 1])} for ${tenant.name || 'resident'}`,
+      ownerId,
+      actorUid: params.actorUid,
+      targetId: tenantId,
+      amountPaise: totalPaise,
+    });
+    return { periods, totalPaise, firstReceipt };
   }
 
   /**
@@ -545,9 +722,12 @@ export class RentService {
       // hashed key the claim route wrote (`hashUtr`) — a plaintext key here
       // never matched, so rejected claims used to leave the UTR locked forever
       // and the resident could never re-submit that reference.
+      // Soft release (8 Dec 2026): the ledger entry is KEPT with `releasedAt` +
+      // reason, so who submitted which UTR stays on record; claimPayment treats
+      // a released entry as free to claim again.
       if (data.paymentReference) {
         const utrDoc = adminDb.collection('utr_claims').doc(hashUtr(ownerId, data.paymentReference));
-        transaction.delete(utrDoc);
+        transaction.set(utrDoc, { releasedAt: Timestamp.now(), releasedReason: reason || 'rejected' }, { merge: true });
       }
 
       transaction.update(recordRef, {
@@ -580,7 +760,8 @@ export class RentService {
 
     await adminDb.runTransaction(async (transaction) => {
       const existingUtr = await transaction.get(utrClaimRef);
-      if (existingUtr.exists) {
+      const prior = existingUtr.exists ? existingUtr.data()! : null;
+      if (prior && !prior.releasedAt) {
         throw new AppError(
           409,
           'This UPI UTR number has already been claimed for another payment. Please verify the 12-digit number.'
@@ -604,11 +785,26 @@ export class RentService {
         throw new AppError(400, 'This bill has been cancelled — nothing is due on it.');
       }
 
+      // A released (rejected) earlier claim of this UTR is kept in `history`.
       transaction.set(utrClaimRef, {
         ownerId,
         rentRecordId,
         tenantId,
         claimedAt: Timestamp.now(),
+        ...(prior
+          ? {
+              history: [
+                ...((prior.history as unknown[] | undefined) ?? []),
+                {
+                  rentRecordId: prior.rentRecordId ?? null,
+                  tenantId: prior.tenantId ?? null,
+                  claimedAt: prior.claimedAt ?? null,
+                  releasedAt: prior.releasedAt ?? null,
+                  releasedReason: prior.releasedReason ?? null,
+                },
+              ].slice(-20),
+            }
+          : {}),
       });
       transaction.update(rentRecordRef, {
         status: RENT_STATUS.VERIFY,

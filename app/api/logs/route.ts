@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { recordSystemLog } from '@/lib/server/services/systemLogs.service';
+import { recordClientLog } from '@/lib/server/services/systemLogs.service';
 import { withErrorHandler } from '@/lib/server/api/withErrorHandler';
 import { withRateLimit } from '@/lib/server/api/withRateLimit';
 import { z } from 'zod';
@@ -49,7 +49,8 @@ export const POST = withErrorHandler(
       }
 
       const entry = parsed.data;
-      const logId = await recordSystemLog({
+      // Folded per error per hour (count += 1) — see recordClientLog.
+      const logId = await recordClientLog({
         level: entry.level,
         source: entry.source,
         message: entry.message,

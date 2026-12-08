@@ -94,6 +94,22 @@ export function withErrorHandler<C extends RouteContext = RouteContext>(
         );
       }
 
+      // Spark free-plan daily quota used up (Firestore RESOURCE_EXHAUSTED).
+      // Nothing is lost — reads/writes resume when the quota resets (midnight
+      // Pacific ≈ 13:30 IST). Tell the user plainly; don't try to write a log
+      // doc (that write would fail too). Scale audit S13, 8 Dec 2026.
+      if (isQuotaExhausted(err)) {
+        reqLogger.error('Firestore quota exhausted', { durationMs });
+        return NextResponse.json(
+          {
+            error: 'PGPass is very busy right now. Your data is safe — please try again in a little while.',
+            code: 'SERVICE_BUSY',
+            requestId,
+          },
+          { status: 503, headers: { 'X-Request-Id': requestId, 'Retry-After': '900' } }
+        );
+      }
+
       const errorMessage =
         err instanceof Error ? err.message : 'Internal Server Error';
       const stack = err instanceof Error ? err.stack : undefined;
@@ -126,4 +142,15 @@ export function withErrorHandler<C extends RouteContext = RouteContext>(
       );
     }
   };
+}
+
+/**
+ * True for Firestore / gRPC "quota exhausted" errors (code 8 /
+ * 'resource-exhausted'), e.g. the Spark plan's daily read/write limit.
+ */
+export function isQuotaExhausted(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown };
+  if (e.code === 8 || e.code === 'resource-exhausted' || e.code === 'RESOURCE_EXHAUSTED') return true;
+  return typeof e.message === 'string' && /RESOURCE_EXHAUSTED|quota exceeded/i.test(e.message);
 }

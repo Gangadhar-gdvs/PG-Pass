@@ -52,11 +52,13 @@ export interface GetPhotoPresignedUrlParams {
  */
 async function planPhotoCount(ownerId: string): Promise<number> {
   const col = adminDb.collection('movein_photos').where('ownerId', '==', ownerId);
-  const [all, proofs] = await Promise.all([
+  const [all, proofs, released] = await Promise.all([
     col.count().get(),
     col.where('photoType', '==', 'payment_proof').count().get(),
+    // Photos the owner removed (soft delete) no longer use the quota.
+    col.where('quotaReleased', '==', true).count().get(),
   ]);
-  return Math.max(0, all.data().count - proofs.data().count);
+  return Math.max(0, all.data().count - proofs.data().count - released.data().count);
 }
 
 async function assertPhotoQuota(ownerId: string, maxPhotos: number): Promise<void> {
@@ -253,7 +255,7 @@ export class PhotosService {
       .limit(Math.min(limitCount, 100))
       .get();
 
-    return snap.docs.map((d) => {
+    return snap.docs.filter((d) => !d.data().deletedAt).map((d) => {
       const data = d.data();
       return {
         id: d.id,
@@ -276,6 +278,10 @@ export class PhotosService {
     }
 
     const photo = photoDoc.data()!;
+    // A soft-deleted photo is kept as evidence; only an admin may still open it.
+    if (photo.deletedAt && callerRole !== 'admin') {
+      throw new AppError(404, 'Photo record not found');
+    }
 
     // Authorization check
     if (callerRole === 'admin') {
@@ -335,30 +341,27 @@ export class PhotosService {
   }
 
   /**
-   * Deletes a photo document from Firestore and removes the object from B2.
+   * SOFT-deletes a resident photo (evidence: move-in/out, ID proof, agreement,
+   * payment proof). The record and file are kept — they can settle a deposit or
+   * payment dispute — and only disappear from lists and owner/resident viewing.
+   * Permanent removal happens solely through the resident-record retention purge
+   * (`purgeTenantPhotos`, 365 days after the resident was deleted). It no
+   * longer counts toward the plan's photo quota (`quotaReleased`).
    */
-  async deletePhoto(photoId: string, ownerId: string) {
+  async deletePhoto(photoId: string, ownerId: string, deletedBy: string = ownerId) {
     const photoDocRef = adminDb.collection('movein_photos').doc(photoId);
     const photoDoc = await photoDocRef.get();
-    if (!photoDoc.exists) {
+    if (!photoDoc.exists || photoDoc.data()?.deletedAt) {
       throw new AppError(404, 'Photo not found');
     }
-
-    const photoData = photoDoc.data()!;
-    if (photoData.ownerId !== ownerId) {
+    if (photoDoc.data()!.ownerId !== ownerId) {
       throw new AppError(403, 'Unauthorized');
     }
-
-    // Delete Firestore record first
-    await photoDocRef.delete();
-
-    // Delete B2 storage object
-    try {
-      await storageProvider.deleteObject(env.B2_BUCKET, photoData.objectKey);
-    } catch (e) {
-      console.warn(`Failed to immediately delete B2 object: ${photoData.objectKey}`, e);
-    }
-
+    const now = Timestamp.now();
+    // Kept as evidence, but it stops counting toward the plan's photo quota
+    // (payment proofs never counted, so only owner evidence is released).
+    const releasesQuota = photoDoc.data()!.photoType !== 'payment_proof';
+    await photoDocRef.update({ deletedAt: now, deletedBy, updatedAt: now, ...(releasesQuota ? { quotaReleased: true } : {}) });
     return { success: true };
   }
 
@@ -415,11 +418,13 @@ export class PhotosService {
       throw new AppError(400, `File size exceeds ${PHOTO_MAX_BYTES / (1024 * 1024)} MB`);
     }
 
-    const [, countSnap] = await Promise.all([
+    const gallery = adminDb.collection('property_photos').where('propertyId', '==', propertyId);
+    const [, countSnap, removedSnap] = await Promise.all([
       this.assertPropertyOwned(ownerId, propertyId),
-      adminDb.collection('property_photos').where('propertyId', '==', propertyId).count().get(),
+      gallery.count().get(),
+      gallery.where('removed', '==', true).count().get(), // removed photos don't use the limit
     ]);
-    if (countSnap.data().count >= PROPERTY_PHOTO_MAX) {
+    if (countSnap.data().count - removedSnap.data().count >= PROPERTY_PHOTO_MAX) {
       throw new AppError(403, `Gallery photo limit reached (${PROPERTY_PHOTO_MAX} per property).`);
     }
 
@@ -529,7 +534,7 @@ export class PhotosService {
       .where('propertyId', '==', propertyId)
       .limit(Math.min(limitCount, 100))
       .get();
-    const photos = snap.docs.map((d) => d.data() as PropertyPhoto);
+    const photos = snap.docs.filter((d) => d.data().removed !== true).map((d) => d.data() as PropertyPhoto);
     // Sort newest-first in memory to avoid needing a composite index.
     photos.sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
     return photos.map((p) => ({
@@ -542,15 +547,21 @@ export class PhotosService {
     }));
   }
 
-  /** Owner deletes a gallery photo (Firestore + public object). */
+  /**
+   * Owner removes a gallery photo — SOFT delete (`removed` + `deletedAt`): it
+   * leaves the public page, search and the gallery limit, but the record and
+   * file are kept (history; nothing is hard-deleted). If a photo must be taken
+   * off the internet entirely (privacy request), support removes the file by
+   * hand — see docs/runbook.md §5.
+   */
   async deletePropertyPhoto(photoId: string, ownerId: string) {
     const ref = adminDb.collection('property_photos').doc(photoId);
     const doc = await ref.get();
-    if (!doc.exists) throw new AppError(404, 'Photo not found');
+    if (!doc.exists || doc.data()?.removed === true) throw new AppError(404, 'Photo not found');
     const data = doc.data()!;
     if (data.ownerId !== ownerId) throw new AppError(403, 'Unauthorized');
-    await ref.delete();
-    await storageProvider.deleteObject(env.B2_BUCKET, data.objectKey).catch(() => {});
+    const now = Timestamp.now();
+    await ref.update({ removed: true, deletedAt: now, deletedBy: ownerId, updatedAt: now });
 
     // If this was the denormalized cover photo, repoint it to any remaining
     // photo (or clear it) so public search never shows a dead thumbnail.
@@ -560,9 +571,10 @@ export class PhotosService {
       const remaining = await adminDb
         .collection('property_photos')
         .where('propertyId', '==', data.propertyId)
-        .limit(1)
+        .limit(PROPERTY_PHOTO_MAX + 10)
         .get();
-      const nextCover = remaining.empty ? null : remaining.docs[0].data().publicUrl;
+      const next = remaining.docs.find((d) => d.id !== photoId && d.data().removed !== true);
+      const nextCover = next ? next.data().publicUrl : null;
       await propRef.set({ coverPhotoUrl: nextCover }, { merge: true }).catch(() => {});
     }
     return { success: true };

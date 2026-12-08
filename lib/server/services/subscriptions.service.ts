@@ -7,7 +7,7 @@ import { PLAN_LIMITS } from '@/lib/constants/limits';
 import { emailService, subscriptionApprovedEmail } from './email.service';
 import { userNotificationsService } from './userNotifications.service';
 import { pushService } from './push.service';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 /** One upgrade request as the admin console shows it (explicit DTO, owner name + PG resolved). */
 export interface AdminUpgradeRequest {
@@ -309,9 +309,26 @@ export class SubscriptionsService {
     const DAY = 86_400_000;
     let reminded = 0;
     let downgraded = 0;
-    const snap = await adminDb.collection('owners').where('plan', 'in', [PLAN_TIER.GROWTH, PLAN_TIER.PRO]).limit(1000).get();
+    // Only plans that end within 7 days or are already in their grace period
+    // need anything (scale audit S4: this used to read up to 1000 paid owners —
+    // every night — and silently skipped the rest). Paged by end date.
+    const horizon = Timestamp.fromMillis(nowMs + 7 * DAY);
+    const PAGE = 200;
+    const base = adminDb
+      .collection('owners')
+      .where('plan', 'in', [PLAN_TIER.GROWTH, PLAN_TIER.PRO])
+      .where('subscriptionExpiresAt', '<=', horizon)
+      .orderBy('subscriptionExpiresAt')
+      .limit(PAGE);
+    const docs: QueryDocumentSnapshot[] = [];
+    for (let cursor: QueryDocumentSnapshot | undefined; ; ) {
+      const page = await (cursor ? base.startAfter(cursor) : base).get();
+      docs.push(...page.docs);
+      if (page.size < PAGE) break;
+      cursor = page.docs[page.docs.length - 1];
+    }
 
-    for (const doc of snap.docs) {
+    for (const doc of docs) {
       const o = doc.data();
       const ends = (o.subscriptionExpiresAt as Timestamp | undefined)?.toMillis?.();
       if (!ends) continue; // paid without an end date (manual / legacy) — leave it

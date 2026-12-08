@@ -37,6 +37,8 @@ export const POST = withErrorHandler(
 
       return NextResponse.json({ success: true, resident }, { status: 201 });
     },
-    { tier: 'sensitive', key: 'ip', maxRequests: 10, windowSeconds: 60 }
+    // Per IP, NAT-friendly: a PG's residents register together on its Wi-Fi
+    // (scale audit S9). Each call needs a valid Firebase ID token anyway.
+    { tier: 'sensitive', key: 'ip', maxRequests: 60, windowSeconds: 60 }
   )
 );

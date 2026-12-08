@@ -28,6 +28,7 @@ import { BankCsvReconciler } from '@/components/owner/BankCsvReconciler';
 import { OccupancySummary } from '@/components/owner/OccupancySummary';
 import { OwnerDataError } from '@/components/owner/OwnerDataError';
 import { useCurrentPeriod, useOwnerData } from '@/components/owner/useOwnerData';
+import { LIVE_LIST_LIMIT } from '@/lib/constants/limits';
 
 // First-time onboarding only — load the 4-step wizard on demand.
 const PropertySetupWizard = dynamic(
@@ -196,32 +197,47 @@ export default function OwnerDashboardPage() {
     if (emailReminding) return;
     setEmailReminding(true);
     try {
-      const res = await fetch('/api/rent/send-reminders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ period }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.code === 'GMAIL_NOT_CONNECTED') {
-          toast.error('Connect your Gmail in Settings to send email reminders.');
-        } else if (data.code === 'GMAIL_UNAVAILABLE') {
-          toast('Email reminders aren’t enabled — use WhatsApp reminders instead.');
-          setShowReminderModal(true);
-        } else {
-          throw new Error(data.error || 'Could not send reminders');
+      // A big PG is sent in rounds: the server works ~20 s per call and returns
+      // `nextCursor` until every unpaid resident has been tried.
+      let sent = 0;
+      let skippedCount = 0;
+      let cursor: string | null = null;
+      for (let round = 0; round < 25; round++) {
+        const res: Response = await fetch('/api/rent/send-reminders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ period, ...(cursor ? { cursor } : {}) }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (data.code === 'GMAIL_NOT_CONNECTED') {
+            toast.error('Connect your Gmail in Settings to send email reminders.');
+          } else if (data.code === 'GMAIL_UNAVAILABLE') {
+            toast('Email reminders aren’t enabled — use WhatsApp reminders instead.');
+            setShowReminderModal(true);
+          } else if (sent > 0) {
+            toast.error(`Emailed ${sent} reminder${sent === 1 ? '' : 's'}, then stopped: ${data.error || 'please try again'}`);
+          } else {
+            throw new Error(data.error || 'Could not send reminders');
+          }
+          return;
         }
-        return;
+        sent += data.sent || 0;
+        skippedCount += data.skippedCount || 0;
+        cursor = data.nextCursor ?? null;
+        if (!cursor) break;
+        toast.loading(`Emailed ${sent} so far…`, { id: 'email-reminders' });
       }
-      const { sent, skippedCount } = data;
+      toast.dismiss('email-reminders');
       if (sent === 0 && skippedCount === 0) {
         toast('No unpaid residents to remind this month.');
       } else {
-        toast.success(`Emailed ${sent} reminder${sent === 1 ? '' : 's'}${skippedCount ? ` · ${skippedCount} without email skipped` : ''}`);
+        toast.success(`Emailed ${sent} reminder${sent === 1 ? '' : 's'}${skippedCount ? ` · ${skippedCount} skipped (no email or reminded recently)` : ''}`);
       }
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'Could not send email reminders'));
     } finally {
+      toast.dismiss('email-reminders');
       setEmailReminding(false);
     }
   };
@@ -257,7 +273,7 @@ export default function OwnerDashboardPage() {
   // Active residents (the live feed is capped at 100 → show "100+").
   // People living here now — moved-out residents stay in the list as history only.
   const livingCount = tenants.filter((t) => !t.moveOutDate).length;
-  const residentCount = `${livingCount}${tenants.length >= 100 ? '+' : ''}`;
+  const residentCount = `${livingCount}${tenants.length >= LIVE_LIST_LIMIT ? '+' : ''}`;
   const anyVacant = (summary?.vacantBeds ?? 0) > 0 || beds.some((b) => b.status === 'vacant');
 
   // Adding a resident happens on Rooms & Beds, filtered to free beds.

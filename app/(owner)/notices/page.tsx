@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useOwnerSession } from '@/hooks/useOwner';
+import { MessMenuEditor } from '@/components/owner/MessMenuEditor';
 import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 import { apiPost, apiDelete } from '@/lib/client/api';
 import { LoadError } from '@/components/ui/load-error';
@@ -20,7 +21,7 @@ import { formatDateIN, errorMessage, tsToDate } from '@/lib/utils';
 import toast from 'react-hot-toast';
 
 export default function OwnerNoticesPage() {
-  const { ownerId, selectedPropertyId } = useOwnerSession();
+  const { ownerId, selectedPropertyId, role } = useOwnerSession();
   // Notices belong to the PG picked in the property switcher.
   const propertyId = selectedPropertyId || ownerId || undefined;
   const [askConfirm, confirmDialog] = useConfirm();
@@ -257,6 +258,8 @@ export default function OwnerNoticesPage() {
       )}
         </>
       )}
+
+      {propertyId && <MessMenuEditor key={propertyId} propertyId={propertyId} canEdit={role === 'owner'} />}
     </div>
   );
 }

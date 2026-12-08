@@ -13,6 +13,7 @@ today and must be updated with every change they cover.
 | [PUSH-NOTIFICATIONS.md](PUSH-NOTIFICATIONS.md) | Optional FCM web push: setup, how it works, triggers, adding one | **Current** |
 | [B2-CORS-SETUP.md](B2-CORS-SETUP.md) | Fix "upload blocked by storage": the B2 bucket CORS rule (configs in `infra/`) | **Current (ops)** |
 | [ISSUES.md](ISSUES.md) | Running issue & fix log, newest sections at the bottom; open items marked ⚪/🟡 | **Log — append every bug** |
+| [AUDIT-2026-12-08-SCALE.md](AUDIT-2026-12-08-SCALE.md) | Scale + Spark free-plan audit: volume limits, resumable nightly jobs, soft deletes, bed transfer, capacity of the free plan, roadmap gaps | Report (8 Dec 2026) |
 | [AUDIT-2026-12-01.md](AUDIT-2026-12-01.md) | Full phased audit (P0–P3) and fix results; later rounds point to ISSUES.md | Report (1 Dec 2026) |
 | [product-blueprint.md](product-blueprint.md) | Product principles, scope, test matrix. Principles only — its Cloudflare/D1/Vite stack is **not** used | Reference |
 | [EXPLORATION-FINDINGS.md](EXPLORATION-FINDINGS.md) | 27 Nov exploration and its fixes | Historical |
@@ -28,7 +29,9 @@ today and must be updated with every change they cover.
 - **Adding an owner page** → architecture-spec §11 (proxy prefix, nav, staff page access) + design-system §5.
 - **Adding a collection** → architecture-spec §11 (index, rule, rules-test classification, backup lists).
 - **Clicking through the whole app on realistic mock data** → `tour/README.md` (`npm run tour`).
+- **Loading realistic demo data into dev / staging (one command)** → `seed/README.md` (`npm run seed`).
 - **Releasing** → runbook §4.
+- **How much the free (Spark) plan can carry, and nightly job budgets** → AUDIT-2026-12-08-SCALE §2, architecture-spec §10.
 - **A user reports a problem** → runbook §5, then ISSUES.md.
 
 ## Keeping docs current

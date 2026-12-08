@@ -30,6 +30,8 @@ export interface SystemLog {
   details?: unknown;
   stack?: string;
   userAgent?: string;
+  /** Times this error was reported in its hour (browser errors are folded). */
+  count?: number;
 }
 
 /** One admin console page (a real route under /admin). */

@@ -247,7 +247,62 @@ export default function ResidentHome() {
         >
           <Download className="w-4 h-4 text-brand" /> Download my data
         </button>
+        <DeleteMyAccount />
         <SupportLink subject="Resident support request" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * DPDP: delete my app account (soft — restorable by support for 30 days). The
+ * PG's own records of the stay (rent, deposit, pass link) are not touched.
+ */
+function DeleteMyAccount() {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex h-11 items-center rounded-full px-4 text-[12.5px] font-semibold text-muted transition-colors hover:text-danger press"
+      >
+        Delete my account
+      </button>
+    );
+  }
+  return (
+    <div className="app-card w-full max-w-md space-y-3 p-4 text-left">
+      <p className="text-[13.5px] font-bold text-ink">Delete your PGPass account?</p>
+      <p className="text-[12.5px] font-medium text-muted">
+        You’ll be signed out everywhere and won’t be able to sign in. Your PG keeps its own records of your stay, bills and
+        deposit, and your pass link keeps working. Changed your mind? Contact support within 30 days to restore the account.
+      </p>
+      <Input label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="destructive"
+          disabled={typed !== 'DELETE' || busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await apiPost('/api/resident/account/delete', { confirm: 'DELETE' });
+              toast.success('Your account was deleted.');
+              // Full reload so the signed-out state is clean everywhere in this tab.
+              window.location.replace(new URL('/resident/login', window.location.origin).href);
+            } catch (e: unknown) {
+              toast.error(errorMessage(e, 'Could not delete your account'));
+              setBusy(false);
+            }
+          }}
+        >
+          Delete my account
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
+          Keep my account
+        </Button>
       </div>
     </div>
   );

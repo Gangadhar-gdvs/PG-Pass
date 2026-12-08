@@ -88,8 +88,10 @@ describe('Portal — PIN brute-force lockout', () => {
 
 describe('Discovery — public search + join request', () => {
   it('finds listed PGs by city', async () => {
-    const results = await discoveryService.search({ city: 'Bengaluru' });
-    expect(results.length).toBeGreaterThan(0);
+    const { listings } = await discoveryService.search({ city: 'Bengaluru' });
+    expect(listings.length).toBeGreaterThan(0);
+    // "bengaluru" (any case) and a name prefix both match
+    expect((await discoveryService.search({ city: 'BENGALURU' })).listings.length).toBe(listings.length);
   });
 
   it('join lifecycle: request → accept → talk → confirm a room → linked stay', async () => {

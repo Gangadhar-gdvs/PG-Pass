@@ -23,6 +23,7 @@ import { Logo } from '@/components/brand/Logo';
 import { formatCurrency, getWhatsAppLink, apiErrorMessage, telHref } from '@/lib/utils';
 import type { RentRecord } from '@/types';
 import toast from 'react-hot-toast';
+import { HouseRulesCard } from '@/components/resident/HouseRulesCard';
 
 interface TenantPortalViewProps {
   token: string;
@@ -45,6 +46,8 @@ interface PortalData {
     upiMerchantName?: string;
     phone?: string;
   };
+  /** The PG's house rules (null = none set) and whether this stay accepted them. */
+  houseRules?: { version: number; lines: string[]; accepted: { version: number; at: string } | null; needsAcceptance: boolean } | null;
   rentRecords: RentRecord[];
 }
 
@@ -320,6 +323,28 @@ export function TenantPortalView({ token }: TenantPortalViewProps) {
           }
           illustration="hero-resident"
         />
+
+        {/* House rules — open with an accept step until accepted, then collapsed */}
+        {portalData.houseRules && portalAuth && (
+          <HouseRulesCard
+            key={portalData.houseRules.version}
+            rules={portalData.houseRules}
+            onAccept={async (version) => {
+              const res = await fetch(`/api/portal/${portalAuth.token}/rules`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pin: portalAuth.pin, version }),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                toast.error(apiErrorMessage(data, 'Could not save. Please try again.'));
+                throw new Error('accept failed');
+              }
+              toast.success('Thanks — house rules accepted');
+              setPortalData({ ...portalData, houseRules: { ...portalData.houseRules!, accepted: data.accepted, needsAcceptance: false } });
+            }}
+          />
+        )}
 
         {/* Room / bed / deposit */}
         <div className="grid grid-cols-3 gap-2.5 sm:gap-3 stagger">

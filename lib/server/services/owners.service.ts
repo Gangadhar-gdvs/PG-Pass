@@ -1,4 +1,5 @@
 import 'server-only';
+import { searchFields } from '@/lib/searchKeys';
 import { adminDb } from '../firebase-admin';
 import { AppError } from '../api/withErrorHandler';
 import { Owner } from '@/types';
@@ -54,7 +55,7 @@ export class OwnersService {
     }
   ): Promise<Owner> {
     const docRef = adminDb.collection('owners').doc(ownerId);
-    const existing = await docRef.get();
+    let existing = await docRef.get();
 
     if (!existing.exists) {
       // First time onboarding: initialize mandatory Rev 3 production fields
@@ -85,7 +86,10 @@ export class OwnersService {
       };
 
       await docRef.set(newOwner);
-      return newOwner;
+      // Fall through to the full update below (8 Dec 2026): this branch used to
+      // return here, silently dropping city / area / "list my PG" / due day /
+      // late fee and never publishing the primary property to PG search.
+      existing = await docRef.get();
     }
 
     // Update existing profile (immutable fields: plan, accountStatus, limits, nextReceiptSeq).
@@ -171,6 +175,8 @@ export class OwnersService {
             ...(data.area !== undefined ? { area: data.area.trim() } : {}),
             ...(data.isListed !== undefined ? { isListed: data.isListed } : {}),
             ...(data.pgCategory ? { pgCategory: data.pgCategory } : {}),
+            // Public search keys from the full, merged profile (scale audit S7).
+            ...searchFields({ ...(existingData ?? {}), ...updateData }),
             updatedAt: Timestamp.now(),
           },
           { merge: true }

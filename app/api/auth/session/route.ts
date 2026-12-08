@@ -289,13 +289,16 @@ const postSession = async (req: NextRequest) => {
       return response;
 };
 
-// Rate limits (R-A7). Explicit sign-ins keep the strict, Firestore-backed
-// 10/min-per-IP budget (consistent across server instances). Background
+// Rate limits (R-A7). Explicit sign-ins keep a Firestore-backed per-IP budget
+// (consistent across server instances). It is 60/min, not 10: a whole PG signs
+// up on one Wi-Fi IP on onboarding day, and Jio/Airtel carrier NAT puts
+// thousands of phones behind one address (scale audit S9). Password guessing
+// is stopped by Firebase Auth itself — this route only accepts a valid ID token. Background
 // refreshes (`useAuth`, one per fresh page) get their OWN budget so a few open
 // tabs on shared PG Wi-Fi / carrier NAT can't lock real sign-ins out. Refresh
 // can't mint a session without a valid ID token AND this device's current
 // session id, so a looser per-instance limit is safe there.
-const loginLimited = withRateLimit(postSession, { tier: 'sensitive', key: 'ip', maxRequests: 10, windowSeconds: 60 });
+const loginLimited = withRateLimit(postSession, { tier: 'sensitive', key: 'ip', maxRequests: 60, windowSeconds: 60 });
 const refreshLimited = withRateLimit(postSession, {
   tier: 'standard',
   key: 'ip',

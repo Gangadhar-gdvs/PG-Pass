@@ -87,6 +87,30 @@ export const moveOutTenantSchema = z.object({
   refundPaise: z.number().int().min(0, 'Refund must be 0 or positive paise').optional(),
 });
 
+// Room / bed transfer (scale audit F1, 8 Dec 2026)
+export const transferTenantSchema = z.object({
+  newBedId: z.string().min(1, 'Pick the new bed').max(200),
+  // The rent agreed for the new bed; omitted = the new bed's listed price.
+  rentAmountPaise: z.number().int().positive('Rent must be more than ₹0').max(10_000_000_00).optional(),
+  reason: z.string().trim().max(200).optional(),
+});
+
+// Rent revision (roadmap, 8 Dec 2026)
+export const rentRevisionSchema = z.object({
+  amountPaise: z.number().int().positive('Rent must be more than ₹0').max(10_000_000_00),
+  effectivePeriod: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Pick the month the new rent starts'),
+  reason: z.string().trim().max(200).optional(),
+});
+
+// Advance rent — several months paid at once (roadmap, 8 Dec 2026)
+export const advanceRentSchema = z.object({
+  months: z.number().int().min(1, 'At least 1 month').max(12, 'At most 12 months'),
+  fromPeriod: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  paymentReference: z.string().trim().max(60).optional(),
+  // Same key on a retry → the first result is returned, nothing is paid twice.
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/).optional(),
+});
+
 // Deposit ledger entry schema
 export const depositEntrySchema = z.object({
   type: z.enum(['installment', 'deduction', 'refund']),

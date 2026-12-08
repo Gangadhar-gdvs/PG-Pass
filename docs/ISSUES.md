@@ -1058,6 +1058,76 @@ Phase 1 fixed every open item already in the docs; Phase 2 audited every flow mo
   old page gone in 30–110 ms (was 600–1100 ms), every tab settles on the right page.
 - Recheck: typecheck/lint 0, unit 352/352, tour 280/280 (+ phone overflow checks), e2e 51/51, build ✓.
 
+## Scale & Spark-plan audit (8 Dec 2026)
+
+Full report: `docs/AUDIT-2026-12-08-SCALE.md`. Owner constraint: Firebase Spark (free) only, no card, ₹0 until revenue.
+- 🟢 **S1** owner live lists (beds / residents / bills) capped at 100 while Pro sells 500 beds → window 1000 (`LIVE_LIST_LIMIT`, rules `boundedLiveList`), "showing first N" notice.
+- 🟢 **S2** nightly billing read every resident ever, in one 30 s request → resumable full pass per month + incremental nightly passes, lease lock, 15k reads/day budget.
+- 🟢 **S3** nightly backup loaded the whole DB in one request → rolling backup, 15k reads/day, parts of 2,000 docs; join-request chats now backed up (were missing).
+- 🟢 **S4** plan-expiry job stopped at 1,000 paid owners → reads only plans ending ≤ 7 days / in grace, paged.
+- 🟢 **S5** "email all unpaid" read 200 bills incl. paid, timed out ~40 emails → pending only, paged, rounds with `nextCursor`.
+- 🟢 **S6** notice / message fan-out fired everything at once → bounded concurrency + time budget, shortfall logged.
+- 🟢 **S7** PG search only looked at the first 50 PGs of a city → `cityKey` + `searchKeys` (prefixes, Indic scripts), cursor paging, one-time backfill.
+- 🟢 **S8** suspended PGs stayed public and joinable → `ownerSuspended` mirrored onto properties, `isPubliclyVisible()`.
+- 🟢 **S9** 10/min/IP sign-in & sign-up locked out PG Wi-Fi / carrier-NAT users → 60/min; IP from platform headers.
+- 🟢 **S10** client error reports: one write each → browser de-dupe + one folded doc per error per hour (`count`).
+- 🟢 **S11** auth caches never evicted → size-capped `TtlCache`.
+- 🟢 **S12** cleanup could exceed Spark's 20k deletes/day → 8k/day budget, resumable.
+- 🟢 **S13** quota exhausted → generic 500 + failing log write → friendly 503 `SERVICE_BUSY`.
+- 🟢 **H1** hard deletes of business data → soft: resident photos, gallery photos (`removed`), UTR ledger (`releasedAt` + `history`).
+- 🟢 **F1** no bed transfer (move-out + re-add broke links/history) → **Move bed** (`POST /api/tenants/[id]/transfer`).
+- 🟢 Found while testing: Indic names (Hindi, Kannada…) split at vowel signs in search words → `\p{M}` kept in words.
+- 🟡 Spark capacity ≈ 50–150 active PGs/day (estimate) — move to a paid plan once owners pay. Roadmap gaps listed in the report §3.
+- Recheck: typecheck/lint 0, unit 371/371, rules 238/238, mock 102/102, e2e 52/52, build ✓.
+
+## Roadmap features (8 Dec 2026, same day)
+
+- 🟢 **Rent revision** (`/api/tenants/[id]/rent-revision`, `scheduledRent`, `rentHistory`), **advance rent**
+  (`/api/tenants/[id]/advance`, `prepaid` bills, move-out refund notice), **resident self-delete** (soft,
+  30-day restore) + **owner closure request**, **weekly mess menu** (`mess_menus`). Details: AUDIT-2026-12-08-SCALE §3.
+- 🟢 Bed transfer dropped utility shares from future unpaid bills (replaced all line items) → `withBaseRent`.
+- ⚪ Police records (not needed), attendance (Spark writes), GST (exempt for most) — not built.
+- 🟢 **PG house rules & terms** (owner request): per-PG timings + default rules (pre-ticked) + own rules, versioned
+  (`house_rules`); acceptance required to send a join request (`RULES_NOT_ACCEPTED`), carried into the stay; current
+  residents accept in app / pass page and again after changes; owner sees status in the bed drawer.
+
+## Demo seed + two production fixes it found (8 Dec 2026)
+
+- 🟢 **Demo seed** (`seed/`, `npm run seed -- --target=emulator|dev|staging`): 8 owners, 12 PGs (incl. a 110-bed PG),
+  ~186 stays, 18 resident accounts, 6 wardens, 5 admins, one file per role, built ONLY through the production services;
+  Firebase-style UIDs, a unique strong password per account, isolation checks that fail the run on any leak. `seed/README.md`.
+- 🟢 **One current stay per resident account** (owner request): confirming a join request or linking a pass for an account
+  that already has a stay without a move-out date (in any PG) → 409 `OPEN_STAY_EXISTS`; past stays link freely.
+  `TenantsService.assertNoOtherOpenStay`, `tests/unit/oneOpenStay.test.ts`.
+- 🟢 **Bug (found by the seed):** `ownersService.upsertProfile` returned early when the owner doc did not exist yet, saving
+  only part of the profile — city, area, "list my PG", rent due day and late fee were dropped and the PG was never
+  published to search. Normal sign-in creates a stub first so most owners never hit it; now first creation falls
+  through to the full save.
+- Recheck: typecheck/lint 0, unit 396/396, rules 242/242, mock 102/102, e2e 56/56, build ✓, seed ✓ (8/8 isolation checks).
+
+## Recheck: independent code review + live browser run (9 Dec 2026)
+
+Live run (real Chrome, seeded data, every role and new flow): 60/60. Code review findings, all fixed:
+- 🟢 **High:** scheduling a second rent change replaced a scheduled change that had ALREADY started → it is now folded
+  into the current rent first; replacing a still-pending change puts the months it had raised back to the current rent.
+- 🟢 Nightly bill job wrote with `set` after a non-transactional existence check — a bill created meanwhile (advance
+  rent, future move-in) could be overwritten → create-only writes (`ref.create`, ALREADY_EXISTS ignored).
+- 🟢 Seed production guard missed the real production id `pg-pass` → allow-list (id must look like demo/dev/staging/qa/test,
+  never the id in `.env.production(.example)`); anything else needs `SEED_ALLOW_PROJECT=<id>`.
+- 🟢 Restoring a removed resident could create a second current stay → `assertNoOtherOpenStay` in `restoreTenant`.
+- 🟢 "Record a future move-out date" advice couldn't be followed (move-out frees the bed at once) → message reworded.
+- 🟢 Advance rent reserved a receipt number for a re-opened bill that keeps its own → gaps; now reserves only what it uses.
+  Plus an idempotency key so a retry after a timeout can't pay N more months.
+- 🟢 Editing an occupied bed's price changed the stay's rent but not the already-raised next-month bill → unpaid bills from
+  next month follow (same rule as a revision).
+- 🟢 Move-out refund report ignored part-paid future months → included.
+- 🟢 Seed wipe deleted real users' identical (folded) browser-error logs → no longer wipes logs.
+- 🟢 Soft-deleted owner photos kept using the plan's photo quota forever → `quotaReleased` on removal.
+- 🟢 Bulk email reminders checked the time budget only between pages of 50 → checked before every round.
+- 🟢 Bed drawer could show an outdated rent / an already-started "₹X from <month>" caption → uses this month.
+- 🟢 Found in the live run: `/login` showed "Unable to sign in" for a deleted (disabled) account and reported expected
+  refusals (suspended, staff access off, disabled) as client errors → friendly message, no log noise.
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a

@@ -5,6 +5,7 @@ import { Resident, Tenant } from '@/types';
 import { Timestamp } from 'firebase-admin/firestore';
 import { normalizePhone } from '@/lib/utils';
 import { verifyPortalSession } from '../security/portalAuth';
+import { TenantsService } from './tenants.service';
 
 // Canonical 10-digit phone key (shared helper — see lib/utils normalizePhone).
 const cleanPhone = normalizePhone;
@@ -105,7 +106,12 @@ export class ResidentsService {
           'This stay is already linked to another PGPass account. If that isn’t you, please contact your PG manager.'
         );
       }
-      if (!linked) tx.update(tenantRef, { residentUid: uid, residentLinkedAt: Timestamp.now() });
+      if (!linked) {
+        // Only one current stay per account; a past (moved-out) stay links freely.
+        const t = snap.data()!;
+        if (!t.deletedAt && !t.moveOutDate) await TenantsService.assertNoOtherOpenStay(tx, uid, session.tenantId);
+        tx.update(tenantRef, { residentUid: uid, residentLinkedAt: Timestamp.now() });
+      }
     });
     return { tenantId: session.tenantId };
   }

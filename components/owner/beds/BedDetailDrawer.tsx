@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
+  ArrowRightLeft,
   BedDouble,
   CheckCircle2,
   Copy,
@@ -16,7 +17,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { Bed, BedStatus, RentRecord, Tenant } from '@/types';
-import { depositPaidRupees, formatCurrency, getWhatsAppLink, telHref } from '@/lib/utils';
+import { depositPaidRupees, formatCurrency, getCurrentPeriod, getWhatsAppLink, telHref } from '@/lib/utils';
 import { isOwed } from '@/lib/client/rentStatus';
 import { copyText } from '@/lib/client/clipboard';
 import { Avatar } from '@/components/ui/avatar';
@@ -33,6 +34,10 @@ import { TenantPhotoGallery } from '@/components/owner/TenantPhotoGallery';
 import { bedPeriodStatus, type BedPeriodStatus } from './bedStatus';
 import { BedSettings } from './BedSettings';
 import type { BedRentActions } from './useBedRentActions';
+import { TransferBedDrawer } from './TransferBedDrawer';
+import { AdvanceRentDrawer, RentChangeDrawer } from './RentPlanDrawers';
+import { periodLabel, rentForPeriod } from '@/lib/rentPlan';
+import { useAsyncData, fetchJson } from '@/hooks/useAsyncData';
 
 export interface BedPermissions {
   canTenants: boolean;
@@ -91,6 +96,9 @@ export function BedDetailDrawer({
   onDeleted: (bed: Bed) => void;
 }) {
   const [askConfirm, confirmDialog] = useConfirm();
+  // "Move to another bed" sheet for the resident of this bed.
+  const [transferFrom, setTransferFrom] = useState<Bed | null>(null);
+  const [rentSheet, setRentSheet] = useState<null | 'change' | 'advance'>(null);
 
   const status = bed ? bedPeriodStatus(bed, record) : null;
   const isPaid = paidOverride || status === 'paid';
@@ -134,6 +142,12 @@ export function BedDetailDrawer({
             <Button variant="destructive" onClick={() => rent.requestVacate(bed)}>
               <LogOut className="h-4 w-4" />
               <span>Vacate Bed</span>
+            </Button>
+          )}
+          {canVacate && (
+            <Button variant="outline" onClick={() => setTransferFrom(bed)}>
+              <ArrowRightLeft className="h-4 w-4" />
+              <span>Move bed</span>
             </Button>
           )}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -188,11 +202,27 @@ export function BedDetailDrawer({
             askConfirm={askConfirm}
             onStatusChanged={onStatusChanged}
             onDeleted={onDeleted}
+            onRentSheet={setRentSheet}
           />
         )}
       </Drawer>
+      {tenant && rentSheet === 'change' && <RentChangeDrawer tenant={tenant} onClose={() => setRentSheet(null)} />}
+      {tenant && rentSheet === 'advance' && <AdvanceRentDrawer tenant={tenant} onClose={() => setRentSheet(null)} />}
       {/* Outside the drawer panel: fixed-position dialog. */}
       {confirmDialog}
+      {transferFrom && (
+        <TransferBedDrawer
+          key={transferFrom.id}
+          bed={transferFrom}
+          beds={beds}
+          residentName={tenant?.name || transferFrom.tenantName || 'Resident'}
+          onClose={() => setTransferFrom(null)}
+          onMoved={() => {
+            setTransferFrom(null);
+            onClose(); // the live grid shows the resident in the new bed
+          }}
+        />
+      )}
     </>
   );
 }
@@ -211,6 +241,7 @@ function DrawerBody({
   askConfirm,
   onStatusChanged,
   onDeleted,
+  onRentSheet,
 }: {
   bed: Bed;
   status: BedPeriodStatus;
@@ -225,8 +256,12 @@ function DrawerBody({
   askConfirm: ReturnType<typeof useConfirm>[0];
   onStatusChanged: (bed: Bed, status: BedStatus) => void;
   onDeleted: (bed: Bed) => void;
+  onRentSheet: (sheet: 'change' | 'advance') => void;
 }) {
   const [partialAmount, setPartialAmount] = useState('');
+  // The resident's agreed rent for the bill month on screen (else this month).
+  const [thisMonth] = useState(() => getCurrentPeriod());
+  const agreedPaise = tenant ? rentForPeriod(tenant, record?.period || thisMonth) : undefined;
   const settings = (
     <BedSettings
       bed={bed}
@@ -280,6 +315,7 @@ function DrawerBody({
         {(bed.tenantPhone || tenant?.moveInDate) && (
           <div className="mt-3 divide-y divide-line border-t border-line">
             {bed.tenantPhone && <KeyValue label="Phone" value={bed.tenantPhone} />}
+            {tenant && <RulesStatus tenant={tenant} />}
             {tenant?.moveInDate && (
               <KeyValue
                 label="Resident since"
@@ -292,7 +328,17 @@ function DrawerBody({
 
       {/* Money */}
       <div className="grid grid-cols-2 gap-3">
-        <StatTile icon="rupee" tint="mint" label="Monthly Rent" value={formatCurrency(bed.monthlyRent)} />
+        <StatTile
+          icon="rupee"
+          tint="mint"
+          label="Monthly Rent"
+          value={formatCurrency(agreedPaise ? agreedPaise / 100 : bed.monthlyRent)}
+          caption={
+            tenant?.scheduledRent && tenant.scheduledRent.effectivePeriod > (record?.period || thisMonth)
+              ? `${formatCurrency(tenant.scheduledRent.amountPaise / 100)} from ${periodLabel(tenant.scheduledRent.effectivePeriod)}`
+              : undefined
+          }
+        />
         <StatTile
           icon="wallet-sm"
           tint="violet"
@@ -305,6 +351,22 @@ function DrawerBody({
           }
         />
       </div>
+
+      {/* Rent plan: revise the rent / record months paid in advance */}
+      {tenant?.id && !tenant.moveOutDate && (perms.canTenants || perms.canRent) && (
+        <div className="grid grid-cols-2 gap-2">
+          {perms.canTenants && (
+            <Button variant="outline" onClick={() => onRentSheet('change')}>
+              Change rent
+            </Button>
+          )}
+          {perms.canRent && (
+            <Button variant="outline" onClick={() => onRentSheet('advance')}>
+              Advance rent
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Part / advance payment — while this month's bill is still owed */}
       {perms.canRent && owed && record && due > 0 && (
@@ -452,4 +514,21 @@ function PortalLink({ token }: { token: string }) {
       </div>
     </div>
   );
+}
+
+/** Has this resident accepted the PG's current house rules? */
+function RulesStatus({ tenant }: { tenant: Tenant }) {
+  const propertyId = tenant.propertyId || tenant.ownerId;
+  const { data } = useAsyncData(
+    () => fetchJson<{ version: number }>(`/api/house-rules?propertyId=${encodeURIComponent(propertyId)}`).catch(() => null),
+    [propertyId]
+  );
+  if (!data || data.version === 0) return null;
+  const acc = tenant.rulesAcceptance;
+  const value = !acc
+    ? 'Not accepted yet'
+    : acc.version >= data.version
+      ? `Accepted · ${new Date(acc.at).toLocaleDateString('en-IN')}`
+      : `Accepted an older version · new one pending`;
+  return <KeyValue label="House rules" value={value} />;
 }

@@ -62,9 +62,20 @@ function evictStaleBuckets(now: number) {
   }
 }
 
+/**
+ * The client IP. Prefer the headers the platform itself sets (Vercel overwrites
+ * `x-real-ip` / `x-vercel-forwarded-for`; a client can prepend fake hops to a
+ * raw `x-forwarded-for` on other hosts), then the first `x-forwarded-for` hop.
+ */
+export function clientIp(headers: Pick<Headers, 'get'>): string {
+  const direct = headers.get('x-vercel-forwarded-for') || headers.get('x-real-ip');
+  if (direct) return direct.split(',')[0].trim();
+  const forwarded = headers.get('x-forwarded-for');
+  return forwarded ? forwarded.split(',')[0].trim() : '127.0.0.1';
+}
+
 function hashIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  const ip = forwarded ? forwarded.split(',')[0].trim() : '127.0.0.1';
+  const ip = clientIp(req.headers);
   return crypto.createHash('sha256').update(ip).digest('hex').substring(0, 16);
 }
 

@@ -2,6 +2,7 @@ import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ALL_STAFF_PERMISSIONS } from '@/lib/constants/permissions';
+import { LIVE_LIST_LIMIT } from '@/lib/constants/limits';
 import { OWNER_ADMIN_ONLY, OWNER_SCOPED } from './collections';
 import { BROKEN_STAFF, OWNER_A, OWNER_B, db, seed, singlePermStaffDb, startEnv, type PersonaKey } from './helpers';
 
@@ -10,12 +11,14 @@ import { BROKEN_STAFF, OWNER_A, OWNER_B, db, seed, singlePermStaffDb, startEnv, 
  *   get  → the owning owner, admin, and ACTIVE staff of that owner (live staff
  *          doc) holding one of the collection's permissions ([] = any active staff)
  *   list → same, but the query must be provably owner-filtered and limit ≤ 100
+ *          (≤ LIVE_LIST_LIMIT for beds / tenants / rent_records — whole-PG live lists)
  * Everyone else — the other owner and their staff, residents, signed-out users,
  * suspended/revoked/moved staff, malformed claims — is denied.
  */
 
 let env: RulesTestEnvironment;
 const COLLECTIONS = Object.keys(OWNER_SCOPED);
+const LIVE_COLLECTIONS = ['beds', 'tenants', 'rent_records'];
 
 beforeAll(async () => {
   env = await startEnv('demo-rules-owner-scope');
@@ -60,11 +63,14 @@ describe.each(COLLECTIONS)('%s', (col) => {
     await assertFails(db(env, 'ownerA').doc(`${col}/does-not-exist`).get());
   });
 
-  it('list must be filtered by ownerId and bounded (limit ≤ 100)', async () => {
+  // beds / tenants / rent_records stream a whole PG live (Pro = 500 beds):
+  // window LIVE_LIST_LIMIT (1000). Everything else stays at 100.
+  const cap = LIVE_COLLECTIONS.includes(col) ? LIVE_LIST_LIMIT : 100;
+  it(`list must be filtered by ownerId and bounded (limit ≤ ${cap})`, async () => {
     await assertFails(db(env, 'ownerA').collection(col).limit(50).get());
     await assertFails(ownerList('ownerA', col, OWNER_A, null));
-    await assertFails(ownerList('ownerA', col, OWNER_A, 101));
-    await assertSucceeds(ownerList('ownerA', col, OWNER_A, 100));
+    await assertFails(ownerList('ownerA', col, OWNER_A, cap + 1));
+    await assertSucceeds(ownerList('ownerA', col, OWNER_A, cap));
   });
 
   it("fully-permissioned active staff read their owner's data only", async () => {

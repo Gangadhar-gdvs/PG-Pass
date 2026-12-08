@@ -11,8 +11,28 @@ export interface ClientErrorPayload {
   error?: unknown;
 }
 
+// Per page-load de-dupe (scale audit S10): the same error is sent at most once
+// every 10 minutes, and a tab sends at most 20 reports in total — a render loop
+// must not turn every open phone into a log firehose.
+const SENT = new Map<string, number>();
+const REPEAT_MS = 10 * 60 * 1000;
+const MAX_REPORTS_PER_PAGE = 20;
+let reportsSent = 0;
+
+/** Should this report be sent now? Exported for tests. */
+export function shouldSendReport(key: string, now: number = Date.now()): boolean {
+  if (reportsSent >= MAX_REPORTS_PER_PAGE) return false;
+  const last = SENT.get(key);
+  if (last !== undefined && now - last < REPEAT_MS) return false;
+  SENT.set(key, now);
+  reportsSent++;
+  return true;
+}
+
 export async function reportClientError(payload: ClientErrorPayload): Promise<void> {
   try {
+    const route0 = payload.route || (typeof window !== 'undefined' ? window.location.pathname : '');
+    if (!shouldSendReport(`${payload.code || ''}|${payload.message}|${route0}`)) return;
     const stack = payload.error instanceof Error ? payload.error.stack : undefined;
     const body = {
       level: 'error',

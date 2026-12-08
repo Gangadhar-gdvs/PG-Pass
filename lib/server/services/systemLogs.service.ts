@@ -1,6 +1,7 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
-import { Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import crypto from 'crypto';
 
 export interface SystemLogEntry {
   level: 'info' | 'warn' | 'error';
@@ -30,6 +31,55 @@ export async function recordSystemLog(entry: SystemLogEntry): Promise<string | n
       timestampIso: new Date().toISOString(),
     });
     return docRef.id;
+  } catch (err) {
+    console.error('CRITICAL: Failed to write to system_logs:', err);
+    return null;
+  }
+}
+
+/**
+ * Id for a browser-reported error: the same error (level + message + code +
+ * route) within the same UTC hour folds into ONE `system_logs` doc with a
+ * `count`, so a crash loop on thousands of phones costs one doc per hour, not
+ * one write per phone per error (scale audit S10, 8 Dec 2026). Pure.
+ */
+export function clientLogDocId(entry: Pick<SystemLogEntry, 'level' | 'message' | 'code' | 'route'>, nowMs: number): string {
+  const fp = crypto
+    .createHash('sha256')
+    .update([entry.level, entry.message, entry.code || '', entry.route || ''].join('\u0000'))
+    .digest('hex')
+    .slice(0, 24);
+  const hour = new Date(nowMs).toISOString().slice(0, 13).replace(/[-T]/g, ''); // YYYYMMDDHH
+  return `client_${fp}_${hour}`;
+}
+
+/** Upsert a browser-reported error into its hourly fingerprint doc (count += 1). */
+export async function recordClientLog(entry: SystemLogEntry): Promise<string | null> {
+  const nowMs = Date.now();
+  const id = clientLogDocId(entry, nowMs);
+  try {
+    await adminDb
+      .collection('system_logs')
+      .doc(id)
+      .set(
+        {
+          level: entry.level || 'error',
+          source: 'client',
+          message: entry.message || 'Unknown error',
+          code: entry.code || null,
+          route: entry.route || null,
+          details: entry.details || null,
+          stack: entry.stack || null,
+          userAgent: entry.userAgent || null,
+          requestId: null,
+          count: FieldValue.increment(1),
+          // Last seen — keeps a recurring error at the top of the admin list.
+          createdAt: Timestamp.fromMillis(nowMs),
+          timestampIso: new Date(nowMs).toISOString(),
+        },
+        { merge: true }
+      );
+    return id;
   } catch (err) {
     console.error('CRITICAL: Failed to write to system_logs:', err);
     return null;
@@ -121,6 +171,7 @@ export async function fetchSystemLogs(limitCount = 100, levelFilter?: string, ca
       stack: data.stack || '',
       userAgent: data.userAgent || '',
       requestId: data.requestId || '',
+      count: typeof data.count === 'number' ? data.count : 1,
       createdAt: data.createdAt?.toDate?.()?.toISOString?.() || data.timestampIso || new Date().toISOString(),
     };
   });

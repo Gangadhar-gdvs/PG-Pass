@@ -1,3 +1,5 @@
+import type { RentChange, ScheduledRent } from '@/lib/rentPlan';
+import type { RulesAcceptance } from '@/lib/houseRules';
 import {
   AccountStatus,
   PhotoType,
@@ -272,6 +274,13 @@ export interface Tenant {
   depositPaidPaise?: number;
   /** Rent agreed with this resident (paise) — bills use it, not the bed's list price. */
   rentAmountPaise?: number;
+  /** A rent revision that starts in a future month (lib/rentPlan.ts). */
+  scheduledRent?: ScheduledRent | null;
+  /** Append-only log of rent changes (revision, bed move, bed price edit). */
+  rentHistory?: RentChange[];
+  /** Latest house-rules version this stay accepted (lib/houseRules.ts). */
+  rulesAcceptance?: RulesAcceptance | null;
+  rulesAcceptanceHistory?: RulesAcceptance[];
   monthlyRent?: number;
   depositPaid?: number;
   moveInDate: string;
@@ -478,6 +487,8 @@ export interface RentRecord {
   reversalReason?: string;
   /** Amount already paid when the bill was settled — what a reversal restores. */
   paidBeforeSettlePaise?: number;
+  /** Paid ahead of its month as part of an advance (rentService.recordAdvance). */
+  prepaid?: boolean;
   cancelledAt?: Timestampish;
   cancelReason?: 'moved_out' | 'resident_removed';
   createdAt?: Timestampish;

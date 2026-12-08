@@ -60,6 +60,8 @@ export const BACKUP_COLLECTIONS = [
   'maintenance_tickets',
   'notices',
   'staff_tasks',
+  'mess_menus', // weekly food menu per PG (8 Dec 2026)
+  'house_rules', // PG rules & timings per PG (8 Dec 2026)
   'visitors',
   'guest_stays',
   'assets',
@@ -79,7 +81,12 @@ export const BACKUP_COLLECTIONS = [
 ] as const;
 
 /** Sub-collections, exported per parent doc (incl. parents that only hold sub-docs). */
-export const BACKUP_SUBCOLLECTIONS = [{ parent: 'support_threads', name: 'messages' }] as const;
+export const BACKUP_SUBCOLLECTIONS = [
+  { parent: 'support_threads', name: 'messages' },
+  // Join-request chats (owner ⇄ prospective resident). Added 8 Dec 2026 —
+  // before that a restore lost every join conversation.
+  { parent: 'join_requests', name: 'messages' },
+] as const;
 
 /** Written by the server but deliberately not backed up. */
 export const EXCLUDED_FROM_BACKUP: Readonly<Record<string, string>> = {
@@ -88,6 +95,7 @@ export const EXCLUDED_FROM_BACKUP: Readonly<Record<string, string>> = {
   portal_lockouts: 'ephemeral PIN lockouts — restoring stale ones would only lock residents out',
   system_logs: 'high-volume diagnostics; not needed to restore service',
   push_tokens: 'device-specific FCM tokens; self-heal on next app open and dead ones are pruned',
+  job_runs: 'nightly-job progress markers (cursors, leases); losing them only re-runs idempotent work',
 };
 
 export interface CollectionSpec {
@@ -104,6 +112,12 @@ export const BACKUP_SPECS: readonly CollectionSpec[] = [
 
 export const AUTH_ARTIFACT = 'auth-users';
 export const artifactName = (collectionPath: string) => collectionPath.replace(/\/\*\//g, '.');
+/**
+ * Large collections are written in parts (rolling backup, 8 Dec 2026): part 0
+ * keeps the plain name, later parts add `.partNNNN`. Every part is its own
+ * manifest entry with the same `path`; a restore imports every entry.
+ */
+export const partArtifactName = (base: string, part: number) => (part > 0 ? `${base}.part${String(part).padStart(4, '0')}` : base);
 export const backupObjectKey = (date: string, artifact: string) => `backups/${date}/${artifact}.ndjson.gz.enc`;
 export const manifestKey = (date: string) => `backups/${date}/manifest.json`;
 
@@ -276,15 +290,15 @@ function seal(date: string, artifact: string, header: ArtifactHeader, lines: str
   };
 }
 
-export function collectionArtifact(date: string, collectionPath: string, docs: BackupDoc[], keyHex: string, createdAt: string): Artifact {
+export function collectionArtifact(date: string, collectionPath: string, docs: BackupDoc[], keyHex: string, createdAt: string, part = 0): Artifact {
   const header: ArtifactHeader = { pgpassBackup: BACKUP_FORMAT_VERSION, kind: 'collection', path: collectionPath, count: docs.length, createdAt };
   const lines = docs.map((d) => JSON.stringify({ path: d.path, data: encodeValue(d.data) }));
-  return seal(date, artifactName(collectionPath), header, lines, keyHex);
+  return seal(date, partArtifactName(artifactName(collectionPath), part), header, lines, keyHex);
 }
 
-export function authArtifact(date: string, users: AuthUserRow[], keyHex: string, createdAt: string): Artifact {
+export function authArtifact(date: string, users: AuthUserRow[], keyHex: string, createdAt: string, part = 0): Artifact {
   const header: ArtifactHeader = { pgpassBackup: BACKUP_FORMAT_VERSION, kind: 'auth-users', path: AUTH_ARTIFACT, count: users.length, createdAt };
-  return seal(date, AUTH_ARTIFACT, header, users.map((u) => JSON.stringify(u)), keyHex);
+  return seal(date, partArtifactName(AUTH_ARTIFACT, part), header, users.map((u) => JSON.stringify(u)), keyHex);
 }
 
 export function newManifest(date: string, createdAt: string): BackupManifest {
@@ -352,6 +366,39 @@ async function exportPages(col: CollectionReference): Promise<BackupDoc[]> {
     q = col.orderBy(FieldPath.documentId()).startAfter(snap.docs[snap.docs.length - 1]).limit(PAGE);
   }
   return docs;
+}
+
+/**
+ * One resumable slice of a collection for the rolling nightly backup: up to
+ * `max` docs after `cursor`. Top-level collections page by doc id; a
+ * sub-collection spec reads its collection group by full path and keeps only
+ * docs under `spec.parent` (orphans whose parent doc is missing included).
+ * `cursor` is the last doc id (top-level) or full path (sub-collection).
+ */
+export async function exportCollectionSlice(
+  db: Firestore,
+  spec: CollectionSpec,
+  cursor: string | null,
+  maxReads: number
+): Promise<{ docs: BackupDoc[]; cursor: string | null; finished: boolean; reads: number }> {
+  const docs: BackupDoc[] = [];
+  let last = cursor;
+  let reads = 0;
+  for (;;) {
+    const want = Math.min(PAGE, maxReads - reads);
+    if (want <= 0) return { docs, cursor: last, finished: false, reads };
+    let q = spec.parent
+      ? db.collectionGroup(spec.name).orderBy(FieldPath.documentId())
+      : db.collection(spec.name).orderBy(FieldPath.documentId());
+    if (last) q = q.startAfter(last);
+    const snap = await q.limit(want).get();
+    reads += Math.max(snap.size, 1); // an empty query still bills one read
+    for (const d of snap.docs) {
+      if (!spec.parent || d.ref.path.startsWith(`${spec.parent}/`)) docs.push({ path: d.ref.path, data: d.data() });
+    }
+    if (snap.docs.length) last = spec.parent ? snap.docs[snap.docs.length - 1].ref.path : snap.docs[snap.docs.length - 1].id;
+    if (snap.size < want) return { docs, cursor: last, finished: true, reads };
+  }
 }
 
 /** Every doc of a collection (paged by doc id), or of a sub-collection across all parents. */

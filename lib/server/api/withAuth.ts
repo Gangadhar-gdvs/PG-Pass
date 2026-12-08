@@ -1,6 +1,7 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '../firebase-admin';
+import { TtlCache } from '../cache/ttlCache';
 import { AppError, RouteHandler, RouteContext } from './withErrorHandler';
 import { PANEL_SLOT_QUERY_PARAM, parseAuthPanel } from '@/lib/constants/limits';
 import {
@@ -45,27 +46,18 @@ export interface WithAuthOptions {
   adminPermission?: AdminPermission;
 }
 
-// In-memory 60s cache for account status to eliminate redundant Firestore queries on every API request
-interface AccountStatusCacheEntry {
-  status: string;
-  expiresAt: number;
-}
-const accountStatusCache = new Map<string, AccountStatusCacheEntry>();
+// In-memory 60s cache for account status to eliminate redundant Firestore
+// queries on every API request. Size-capped (scale audit S11).
+const accountStatusCache = new TtlCache<string>(60_000, 10_000);
 
 async function getCachedAccountStatus(collectionName: 'owners' | 'staff', id: string): Promise<string> {
   const cacheKey = `${collectionName}:${id}`;
-  const now = Date.now();
   const cached = accountStatusCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    return cached.status;
-  }
+  if (cached !== undefined) return cached;
 
   const snap = await adminDb.collection(collectionName).doc(id).get();
   const status = snap.exists ? (snap.data()?.accountStatus || 'active') : 'active';
-  accountStatusCache.set(cacheKey, {
-    status,
-    expiresAt: now + 60_000, // 60s TTL
-  });
+  accountStatusCache.set(cacheKey, status);
   return status;
 }
 

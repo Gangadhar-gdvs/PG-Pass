@@ -1,5 +1,6 @@
 import 'server-only';
 import { adminDb } from '../firebase-admin';
+import { TtlCache } from '../cache/ttlCache';
 import {
   StaffPermission,
   PgFeature,
@@ -16,14 +17,11 @@ import {
  * these happens on the server — the client never decides access.
  */
 
-interface CacheEntry<T> {
-  value: T;
-  expiresAt: number;
-}
 const TTL_MS = 60_000;
-const staffPermCache = new Map<string, CacheEntry<StaffPermission[]>>();
-const featureCache = new Map<string, CacheEntry<Record<string, boolean>>>();
-const adminEntCache = new Map<string, CacheEntry<AdminEntitlements>>();
+// Bounded (scale audit S11): a plain Map grew with every distinct user.
+const staffPermCache = new TtlCache<StaffPermission[]>(TTL_MS);
+const featureCache = new TtlCache<Record<string, boolean>>(TTL_MS);
+const adminEntCache = new TtlCache<AdminEntitlements>(TTL_MS, 500);
 
 export interface AdminEntitlements {
   role: AdminRole;
@@ -34,9 +32,8 @@ export interface AdminEntitlements {
 
 /** A staff member's granted permissions (empty array if none set). */
 export async function getStaffPermissions(staffUid: string): Promise<StaffPermission[]> {
-  const now = Date.now();
   const cached = staffPermCache.get(staffUid);
-  if (cached && cached.expiresAt > now) return cached.value;
+  if (cached) return cached;
 
   const snap = await adminDb.collection('staff').doc(staffUid).get();
   const raw = (snap.data()?.permissions as string[] | undefined) || [];
@@ -44,7 +41,7 @@ export async function getStaffPermissions(staffUid: string): Promise<StaffPermis
   const value = raw.filter((p): p is StaffPermission =>
     (ALL_STAFF_PERMISSIONS as string[]).includes(p)
   );
-  staffPermCache.set(staffUid, { value, expiresAt: now + TTL_MS });
+  staffPermCache.set(staffUid, value);
   return value;
 }
 
@@ -79,13 +76,12 @@ export async function staffHasPermission(
  * existing PGs out of features that predate the flag map.
  */
 export async function getPgFeatures(ownerId: string): Promise<Record<string, boolean>> {
-  const now = Date.now();
   const cached = featureCache.get(ownerId);
-  if (cached && cached.expiresAt > now) return cached.value;
+  if (cached) return cached;
 
   const snap = await adminDb.collection('owners').doc(ownerId).get();
   const value = (snap.data()?.features as Record<string, boolean> | undefined) || {};
-  featureCache.set(ownerId, { value, expiresAt: now + TTL_MS });
+  featureCache.set(ownerId, value);
   return value;
 }
 
@@ -108,9 +104,8 @@ export async function pgFeatureEnabled(ownerId: string, feature: PgFeature): Pro
  * The migration/claims flow writes real docs going forward.
  */
 export async function getAdminEntitlements(adminUid: string): Promise<AdminEntitlements> {
-  const now = Date.now();
   const cached = adminEntCache.get(adminUid);
-  if (cached && cached.expiresAt > now) return cached.value;
+  if (cached) return cached;
 
   const snap = await adminDb.collection('admin_users').doc(adminUid).get();
   let value: AdminEntitlements;
@@ -133,7 +128,7 @@ export async function getAdminEntitlements(adminUid: string): Promise<AdminEntit
       exists: true,
     };
   }
-  adminEntCache.set(adminUid, { value, expiresAt: now + TTL_MS });
+  adminEntCache.set(adminUid, value);
   return value;
 }
 

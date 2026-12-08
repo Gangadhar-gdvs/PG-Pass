@@ -313,6 +313,8 @@ function ResidentLoginInner() {
       let msg = errorMessage(e, 'Sign-in failed').replace('Firebase:', '').trim() || 'Sign-in failed';
       if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         msg = 'Invalid email or password. Please try again.';
+      } else if (code === 'auth/user-disabled') {
+        msg = 'This account was deleted or turned off. To restore it (within 30 days of deleting), contact PGPass support.';
       } else if (code === 'auth/email-already-in-use') {
         msg = 'An account with this email already exists. Please sign in instead.';
       } else if (code === 'auth/weak-password') {

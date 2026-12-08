@@ -10,6 +10,8 @@ import { AddPropertyCard } from '@/components/owner/AddPropertyCard';
 import { OwnerOnlyGuard } from '@/components/owner/OwnerOnlyGuard';
 import { PgPhotoGallery } from '@/components/owner/PgPhotoGallery';
 import { GmailConnectCard } from '@/components/owner/GmailConnectCard';
+import { CloseAccountCard } from '@/components/owner/CloseAccountCard';
+import { HouseRulesEditor } from '@/components/owner/HouseRulesEditor';
 import { NotificationToggle } from '@/components/pwa/NotificationToggle';
 import { SupportLink } from '@/components/ui/support-link';
 import { Input } from '@/components/ui/input';
@@ -46,6 +48,7 @@ function SettingsPageInner() {
   const [isListed, setIsListed] = useState(false);
   const [city, setCity] = useState('');
   const [area, setArea] = useState('');
+  const [closureRequested, setClosureRequested] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -55,8 +58,9 @@ function SettingsPageInner() {
         const profile = await fetchJson<{
           pgName?: string; name?: string; address?: string; pgAddress?: string; upiId?: string;
           phone?: string | number; rentDueDay?: number; lateFeePerDayPaise?: number; lateFeeGraceDays?: number;
-          isListed?: boolean; city?: string; area?: string;
+          isListed?: boolean; city?: string; area?: string; closureRequest?: { requestedAt?: unknown } | null;
         }>('/api/owners');
+        setClosureRequested(!!profile.closureRequest?.requestedAt);
         setPgName(profile.pgName || '');
         setOwnerName(profile.name || '');
         setPgAddress(profile.address || profile.pgAddress || '');
@@ -364,6 +368,12 @@ function SettingsPageInner() {
         </div>
       </form>
 
+      {(selectedPropertyId || ownerId) && (
+        <div id="house-rules" className="scroll-mt-24">
+          <HouseRulesEditor key={selectedPropertyId || ownerId} propertyId={(selectedPropertyId || ownerId)!} />
+        </div>
+      )}
+
       <SectionCard title="Notifications" icon="bell">
         <NotificationToggle />
       </SectionCard>
@@ -375,6 +385,8 @@ function SettingsPageInner() {
       </div>
 
       <PgPhotoGallery propertyId={selectedPropertyId} />
+
+      <CloseAccountCard requested={closureRequested} onChange={setClosureRequested} />
 
       <div className="flex justify-center pt-1">
         <SupportLink subject="Owner support request" />
