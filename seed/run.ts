@@ -111,7 +111,8 @@ async function retry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
       return await fn();
     } catch (e: unknown) {
       const code = (e as { code?: unknown })?.code;
-      if (i >= tries || !(code === 10 || code === 'aborted' || code === 'ABORTED')) throw e;
+      const transient = code === 10 || code === 4 || code === 14 || code === 'aborted' || code === 'ABORTED' || /delete failed|deadline|unavailable/i.test(String((e as Error)?.message));
+      if (i >= tries || !transient) throw e;
       await new Promise((r) => setTimeout(r, 150 * i));
     }
   }
@@ -137,13 +138,23 @@ const OWNER_SCOPED = [
   'house_rules', 'mess_menus', 'portal_tokens',
 ];
 
+/** Collections whose docs carry sub-collections (deleted recursively). */
+const WITH_SUBCOLLECTIONS = new Set(['join_requests']);
+
 async function deleteWhere(col: string, field: string, values: string[]): Promise<number> {
   let n = 0;
   for (let i = 0; i < values.length; i += 10) {
     for (;;) {
       const snap = await adminDb.collection(col).where(field, 'in', values.slice(i, i + 10)).limit(300).get();
       if (snap.empty) break;
-      await Promise.all(snap.docs.map((d) => adminDb.recursiveDelete(d.ref)));
+      if (WITH_SUBCOLLECTIONS.has(col)) {
+        for (const d of snap.docs) await retry(() => adminDb.recursiveDelete(d.ref), 5);
+      } else {
+        // One atomic batch per page — reliable even on a busy emulator / project.
+        const batch = adminDb.batch();
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await retry(() => batch.commit(), 5);
+      }
       n += snap.size;
       if (snap.size < 300) break;
     }
@@ -178,7 +189,7 @@ export async function wipePreviousSeed(log: Log): Promise<void> {
   // identical errors), so they are never deleted here — the 90-day log
   // retention clears them.
   for (const p of [...owners.map((u) => `owners/${u}`), ...owners.map((u) => `support_threads/${u}`), ...people.map((u) => `residents/${u}`), ...people.map((u) => `admin_users/${u}`), ...staffUids.map((u) => `staff/${u}`)]) {
-    await adminDb.recursiveDelete(adminDb.doc(p));
+    await retry(() => adminDb.recursiveDelete(adminDb.doc(p)), 5);
   }
   const emails = STAFF.map((s) => s.email);
   for (const e of emails) {

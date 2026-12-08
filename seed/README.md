@@ -76,6 +76,14 @@ and **fails the run** if any check fails:
 | Deepak Sharma | **Suspended** by an admin (hidden from search) |
 | Kavya Hegde | Growth, 2 PGs, one **hidden from discovery** by an admin, **account closure requested** |
 
+**Residents are real app users.** Every resident account signs up exactly as the app's sign-up
+does (`residentsService.register`). Three found their PG by searching Discover, accepted its house
+rules, sent a join request, and the owner approved it, chatted and confirmed a room
+(`joinRequestsService`). Others were added by their PG and linked the stay in the app with their
+pass + PIN. One has a pending request, one an accepted request with an ongoing chat, one a
+declined and one a cancelled request, and one has just signed up with nothing yet. The
+credentials file has a "How they got their stay" column for each.
+
 Residents cover: paid by UPI or cash, payment awaiting verification, part-paid,
 pending, two months overdue + reminded, advance (3 months prepaid), scheduled rent
 increase, bed move, removed by mistake (7-day undo), moved out (refund pending / paid),

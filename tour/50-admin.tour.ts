@@ -128,7 +128,8 @@ test('super admin: every console page, link and admin job', async ({ page }, inf
     await expect(card).toContainText(OWNER2.pgName);
     await expect(card).toContainText(/Owner ID:\s*tour-owner-l/);
     await expect(card.getByRole('link', { name: new RegExp(`Open ${OWNER2.pgName}`) })).toHaveAttribute('href', new RegExp(`/pgs/${OWNER2.uid}$`));
-    await tap(page, page.getByRole('button', { name: 'Approve & Activate Quotas' }).first());
+    // Approve THIS owner's request (other owners may have pending requests too).
+    await tap(page, card.getByRole('button', { name: 'Approve & Activate Quotas' }).first());
     // Some builds ask to confirm in a dialog; approve there if it appears.
     const confirm = page.getByRole('dialog').getByRole('button', { name: /^(Approve|Confirm|Yes)/ });
     if (await confirm.isVisible({ timeout: 2_000 }).catch(() => false)) await tap(page, confirm.first());
