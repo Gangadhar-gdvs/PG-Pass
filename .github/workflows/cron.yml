@@ -32,9 +32,16 @@ jobs:
     steps:
       - name: Run metrics + rent generation until done
         env:
-          APP_URL: ${{ secrets.APP_URL || 'https://pgpass.in' }}
+          APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          # No silent fallback: a missing secret used to call https://pgpass.in with an
+          # empty token and fail every night with a bare 404.
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::error::Set the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as CRON_SECRET on the deployment)."
+            exit 1
+          fi
+          APP_URL="${APP_URL%/}"
           for i in $(seq 1 40); do
             body=$(curl -f -sS -X POST "$APP_URL/api/cron/metrics" -H "Authorization: Bearer $CRON_SECRET")
             echo "call $i: $body"
@@ -50,9 +57,16 @@ jobs:
     steps:
       - name: Run rolling backup until done for today
         env:
-          APP_URL: ${{ secrets.APP_URL || 'https://pgpass.in' }}
+          APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          # No silent fallback: a missing secret used to call https://pgpass.in with an
+          # empty token and fail every night with a bare 404.
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::error::Set the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as CRON_SECRET on the deployment)."
+            exit 1
+          fi
+          APP_URL="${APP_URL%/}"
           for i in $(seq 1 40); do
             body=$(curl -f -sS -X POST "$APP_URL/api/cron/backup" -H "Authorization: Bearer $CRON_SECRET")
             echo "call $i: $body"
@@ -68,9 +82,16 @@ jobs:
     steps:
       - name: Run retention cleanup until done
         env:
-          APP_URL: ${{ secrets.APP_URL || 'https://pgpass.in' }}
+          APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          # No silent fallback: a missing secret used to call https://pgpass.in with an
+          # empty token and fail every night with a bare 404.
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::error::Set the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as CRON_SECRET on the deployment)."
+            exit 1
+          fi
+          APP_URL="${APP_URL%/}"
           for i in $(seq 1 40); do
             body=$(curl -f -sS -X POST "$APP_URL/api/cron/cleanup" -H "Authorization: Bearer $CRON_SECRET")
             echo "call $i: $body"
