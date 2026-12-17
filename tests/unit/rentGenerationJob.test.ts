@@ -99,3 +99,13 @@ describe('runRentGeneration', () => {
     expect(res).toMatchObject({ generated: 2, skippedNotResident: 1 });
   });
 });
+
+describe('isAlreadyExists (gRPC on the emulator, REST in production)', async () => {
+  const { isAlreadyExists } = await import('@/lib/server/services/rentGeneration.service');
+  it('recognises both transports, not other errors', () => {
+    expect(isAlreadyExists({ code: 6, message: '6 ALREADY_EXISTS: Document already exists' })).toBe(true);
+    expect(isAlreadyExists({ code: 10, message: 'Document already exists: projects/x/databases/(default)/documents/rent_records/t_2027-01' })).toBe(true);
+    expect(isAlreadyExists({ code: 10, message: 'Transaction lock timeout' })).toBe(false);
+    expect(isAlreadyExists(new Error('permission denied'))).toBe(false);
+  });
+});

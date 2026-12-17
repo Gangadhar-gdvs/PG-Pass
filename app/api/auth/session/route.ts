@@ -47,17 +47,20 @@ type Role = 'owner' | 'staff' | 'admin' | 'tenant' | 'resident';
 //                    device was already superseded it responds 401 so the tab
 //                    logs itself out instead of silently reclaiming the session.
 // The handler itself; wrapped below with a mode-specific rate limit.
-const postSession = async (req: NextRequest) => {
-      let body: {
-        idToken?: string;
-        mode?: 'login' | 'refresh';
-        takeover?: boolean;
-        device?: string;
-        slot?: number | string;
-      };
-      try {
-        body = await req.json();
-      } catch {
+type SessionBody = {
+  idToken?: string;
+  mode?: 'login' | 'refresh';
+  takeover?: boolean;
+  device?: string;
+  slot?: number | string;
+};
+
+// The body is read ONCE in POST below and passed in (9 Dec 2026): reading a
+// clone first and then the original intermittently gave an empty second read on
+// a cold start, failing the sign-in with "Invalid JSON body".
+const postSession = async (req: NextRequest, ctx: { body: SessionBody | null }) => {
+      const body = ctx.body;
+      if (!body || typeof body !== 'object') {
         throw new AppError(400, 'Invalid JSON body');
       }
 
@@ -308,16 +311,17 @@ const refreshLimited = withRateLimit(postSession, {
 });
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
-  // Peek at the mode on a clone so the handler can still read the body. The
+  // Read + parse the body once; the mode picks the rate-limit bucket. The
   // handler treats anything but 'login' as a refresh; unreadable bodies take the
   // strict bucket (the handler then rejects them with 400).
-  let mode: string | undefined;
+  let body: SessionBody | null = null;
   try {
-    mode = ((await req.clone().json()) as { mode?: string } | null)?.mode;
+    body = JSON.parse(await req.text()) as SessionBody;
   } catch {
-    mode = 'login';
+    body = null;
   }
-  return mode === 'login' ? loginLimited(req, undefined) : refreshLimited(req, undefined);
+  const mode = body && typeof body === 'object' ? body.mode : undefined;
+  return body && mode !== 'login' ? refreshLimited(req, { body }) : loginLimited(req, { body });
 });
 
 // DELETE: Sign out ONLY the calling account slot within the calling panel

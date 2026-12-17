@@ -54,6 +54,7 @@ export const POST = withErrorHandler(
         const skipped: Array<{ tenantName?: string; reason: string }> = [];
         let nextCursor: string | null = cursor ?? null;
         let finished = false;
+        let triedAny = false;
 
         while (hasTime()) {
           let q = adminDb
@@ -74,10 +75,13 @@ export const POST = withErrorHandler(
           for (let i = 0; i < unpaid.length; i += CONCURRENCY) {
             // Check the budget before every round, not only between pages —
             // a page of 50 is 10 Gmail rounds and could overrun 30 s.
-            if (!hasTime()) {
+            // (The first round of a request always runs, so every request
+            // makes progress and a null cursor really means "all done".)
+            if (triedAny && !hasTime()) {
               stoppedAt = i;
               break;
             }
+            triedAny = true;
             const results = await Promise.all(
               unpaid
                 .slice(i, i + CONCURRENCY)

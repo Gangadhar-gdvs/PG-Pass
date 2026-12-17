@@ -223,7 +223,8 @@ Run on staging first, then production. Nothing here is automatic.
 5. **B2 CORS** — the upload bucket must allow `PUT` from every app origin
    (`docs/B2-CORS-SETUP.md`), or photo/avatar uploads fail.
 6. **Cron** — GitHub repo secrets `APP_URL` and `CRON_SECRET` must match the
-   deployment. After deploy, run each job once from Actions → *Scheduled
+   deployment. Until BOTH are set the scheduled workflow only runs its `check`
+   job and skips the real jobs (green run + a notice, no failure emails). After deploy, run each job once from Actions → *Scheduled
    Maintenance & Backups* → Run workflow (metrics, backup, cleanup) and check
    Admin → System Logs (category `cron`).
 7. **Smoke test** (phone width): owner login → Home tiles open their pages →

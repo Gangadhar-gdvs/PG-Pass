@@ -110,58 +110,73 @@ export async function runRentGeneration(params: {
   const now = Timestamp.fromMillis(nowMs);
 
   let budgetExhausted = false;
-  for (;;) {
-    if (!hasTime()) break;
-    if ((state.readsUsed ?? 0) >= readBudget) {
-      budgetExhausted = true; // Spark quota: the rest of the pass runs tomorrow
-      break;
-    }
-    let q: Query;
-    if (pass.mode === 'full') {
-      q = adminDb.collection('tenants').where('deletedAt', '==', null).orderBy('__name__').limit(PAGE);
-      if (pass.cursorId) q = q.startAfter(pass.cursorId);
-    } else {
-      q = adminDb
-        .collection('tenants')
-        .where('updatedAt', '>=', Timestamp.fromMillis(pass.sinceMs ?? 0))
-        .orderBy('updatedAt')
-        .orderBy('__name__')
-        .limit(PAGE);
-      if (pass.cursorId && pass.cursorUpdatedAtMs !== null) {
-        q = q.startAfter(Timestamp.fromMillis(pass.cursorUpdatedAtMs), pass.cursorId);
+  try {
+    for (;;) {
+      if (!hasTime()) break;
+      if ((state.readsUsed ?? 0) >= readBudget) {
+        budgetExhausted = true; // Spark quota: the rest of the pass runs tomorrow
+        break;
       }
-    }
-    const page = await q.get();
-    const docs = pass.mode === 'full' ? page.docs : page.docs.filter((d) => d.data().deletedAt == null);
-    const out = await billPage(docs, nextPeriod, now, ownerDueDayCache);
-    state.readsUsed = (state.readsUsed ?? 0) + Math.max(page.size, 1) + out.reads;
-    run.processed += docs.length;
-    run.generated += out.generated;
-    run.skippedNoRent += out.skippedNoRent;
-    run.skippedNotResident += out.skippedNotResident;
+      let q: Query;
+      if (pass.mode === 'full') {
+        q = adminDb.collection('tenants').where('deletedAt', '==', null).orderBy('__name__').limit(PAGE);
+        if (pass.cursorId) q = q.startAfter(pass.cursorId);
+      } else {
+        q = adminDb
+          .collection('tenants')
+          .where('updatedAt', '>=', Timestamp.fromMillis(pass.sinceMs ?? 0))
+          .orderBy('updatedAt')
+          .orderBy('__name__')
+          .limit(PAGE);
+        if (pass.cursorId && pass.cursorUpdatedAtMs !== null) {
+          q = q.startAfter(Timestamp.fromMillis(pass.cursorUpdatedAtMs), pass.cursorId);
+        }
+      }
+      const page = await q.get();
+      const docs = pass.mode === 'full' ? page.docs : page.docs.filter((d) => d.data().deletedAt == null);
+      const out = await billPage(docs, nextPeriod, now, ownerDueDayCache);
+      state.readsUsed = (state.readsUsed ?? 0) + Math.max(page.size, 1) + out.reads;
+      run.processed += docs.length;
+      run.generated += out.generated;
+      run.skippedNoRent += out.skippedNoRent;
+      run.skippedNotResident += out.skippedNotResident;
 
-    const last = page.docs[page.docs.length - 1];
-    if (last) {
-      pass.cursorId = last.id;
-      pass.cursorUpdatedAtMs = (last.data().updatedAt as Timestamp | undefined)?.toMillis?.() ?? null;
+      const last = page.docs[page.docs.length - 1];
+      if (last) {
+        pass.cursorId = last.id;
+        pass.cursorUpdatedAtMs = (last.data().updatedAt as Timestamp | undefined)?.toMillis?.() ?? null;
+      }
+      if (page.size < PAGE) {
+        // Pass complete.
+        state.fullPassDone = true;
+        state.nextSinceMs = pass.startedAtMs - SINCE_SKEW_MS;
+        state.lastPassDay = todayIst;
+        state.pass = null;
+        break;
+      }
+      await job.save(state);
     }
-    if (page.size < PAGE) {
-      // Pass complete.
-      state.fullPassDone = true;
-      state.nextSinceMs = pass.startedAtMs - SINCE_SKEW_MS;
-      state.lastPassDay = todayIst;
-      state.pass = null;
-      break;
-    }
-    await job.save(state);
+  } finally {
+    // Always keep what was done and free the lease — even when a page failed
+    // (the failed page is redone next call; its bills already made are skipped).
+    state.totals.processed += run.processed;
+    state.totals.generated += run.generated;
+    state.totals.skippedNoRent += run.skippedNoRent;
+    state.totals.skippedNotResident += run.skippedNotResident;
+    await job.release(state);
   }
-
-  state.totals.processed += run.processed;
-  state.totals.generated += run.generated;
-  state.totals.skippedNoRent += run.skippedNoRent;
-  state.totals.skippedNotResident += run.skippedNotResident;
-  await job.release(state);
   return { ...run, done: state.pass === null || budgetExhausted, ...(budgetExhausted ? { budgetExhausted } : {}) };
+}
+
+/**
+ * "Document already exists" from `ref.create`. gRPC (emulator) reports code 6;
+ * the REST transport production uses (`preferRest`) maps HTTP 409 to code 10
+ * (ABORTED) — so match the message too (review fix, 9 Dec 2026).
+ */
+export function isAlreadyExists(e: unknown): boolean {
+  const code = (e as { code?: unknown })?.code;
+  if (code === 6 || code === 'already-exists' || code === 'ALREADY_EXISTS') return true;
+  return /already exists/i.test(String((e as { message?: unknown })?.message ?? ''));
 }
 
 /** Create the missing next-period bills for one page of residents. */
@@ -253,8 +268,7 @@ async function billPage(
       await ref.create(data);
       generated++;
     } catch (e: unknown) {
-      const code = (e as { code?: unknown })?.code;
-      if (code !== 6 && code !== 'already-exists' && code !== 'ALREADY_EXISTS') failures.push(e);
+      if (!isAlreadyExists(e)) failures.push(e);
     }
   });
   // A real write failure aborts this page: the cursor isn't saved past it, so

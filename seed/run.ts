@@ -165,8 +165,20 @@ async function deleteWhere(col: string, field: string, values: string[]): Promis
 export async function wipePreviousSeed(log: Log): Promise<void> {
   // Previous demo accounts are found by id AND by email, so a dataset change
   // (new ids) never strands the old accounts.
+  // Only accounts THIS seed created: an email match counts only if its uid is
+  // a seed uid or listed in the previous run's manifest.
+  const manifestPre = (await adminDb.collection('job_runs').doc(MANIFEST_ID).get()).data() as { owners?: string[]; people?: string[] } | undefined;
+  const seedUids = new Set([
+    ...OWNERS.map((o) => o.uid),
+    ...RESIDENTS.map((r) => r.uid),
+    ...ADMINS.map((a) => a.uid),
+    ...(manifestPre?.owners ?? []),
+    ...(manifestPre?.people ?? []),
+  ]);
   const byEmail = async (emails: string[]) =>
-    (await Promise.all(emails.map((e) => adminAuth.getUserByEmail(e).then((u) => u.uid, () => null)))).filter((u): u is string => !!u);
+    (await Promise.all(emails.map((e) => adminAuth.getUserByEmail(e).then((u) => u.uid, () => null)))).filter(
+      (u): u is string => !!u && seedUids.has(u)
+    );
   // Plus every account the previous run recorded in its manifest.
   const manifest = (await adminDb.collection('job_runs').doc(MANIFEST_ID).get()).data() as { owners?: string[]; people?: string[] } | undefined;
   const owners = Array.from(new Set([...OWNERS.map((o) => o.uid), ...(manifest?.owners ?? []), ...(await byEmail(OWNERS.map((o) => o.email)))]));
@@ -191,10 +203,11 @@ export async function wipePreviousSeed(log: Log): Promise<void> {
   for (const p of [...owners.map((u) => `owners/${u}`), ...owners.map((u) => `support_threads/${u}`), ...people.map((u) => `residents/${u}`), ...people.map((u) => `admin_users/${u}`), ...staffUids.map((u) => `staff/${u}`)]) {
     await retry(() => adminDb.recursiveDelete(adminDb.doc(p)), 5);
   }
-  const emails = STAFF.map((s) => s.email);
-  for (const e of emails) {
+  // Wardens get random uids from the invite service: an email match counts only
+  // if it is a warden of a seed owner or listed in the manifest.
+  for (const e of STAFF.map((s) => s.email)) {
     const u = await adminAuth.getUserByEmail(e).catch(() => null);
-    if (u) staffUids.push(u.uid);
+    if (u && (seedUids.has(u.uid) || staffUids.includes(u.uid))) staffUids.push(u.uid);
   }
   await Promise.all([...people, ...staffUids].map((uid) => adminAuth.deleteUser(uid).catch(() => {})));
   log(`wiped the previous demo seed (${n} docs, ${people.length} accounts)`);

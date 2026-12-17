@@ -1128,6 +1128,21 @@ Live run (real Chrome, seeded data, every role and new flow): 60/60. Code review
 - 🟢 Found in the live run: `/login` showed "Unable to sign in" for a deleted (disabled) account and reported expected
   refusals (suspended, staff access off, disabled) as client errors → friendly message, no log noise.
 
+## Second recheck (independent review + live run, Dec 2026)
+
+- 🟢 **Sign-in "Invalid JSON body" on a cold start** (found in the live run): `/api/auth/session` read the request body
+  twice (a clone to pick the rate-limit bucket, then the original) — the second read could come back empty on a cold
+  start, failing the first sign-in after a deploy / new instance. The body is now read once and passed to the handler.
+- 🟢 Nightly bills: "already exists" was only recognised by the gRPC code (6); production uses REST, where it is code 10 →
+  matched by message too. A failed page now always releases the job lease and keeps its counts.
+- 🟢 Seed: the spec refuses to run unless started by `npm run seed` (and an emulator run needs BOTH emulator hosts);
+  wipe-by-email only deletes accounts the seed created (seed / manifest uids); public mail domains (gmail.com, …) are
+  refused for `SEED_EMAIL_DOMAIN`.
+- 🟢 Email reminders: the first round of each request always runs, so a null cursor really means "all sent".
+- 🟢 Advance rent: caption shows the first NEW receipt; `receiptNumber == null` checks.
+- 🟢 Rent history "from" amount uses the rent actually in force (incl. a started scheduled change).
+- `npm run check:live` — the live browser check is now a project script (scripts/live-check.mjs).
+
 ## Notes / decisions
 - **Stack decision:** keep Next.js 16 + Firebase + B2 (production-grade, ₹0).
   `docs/product-blueprint.md` is treated as principles/scope/test-matrix, NOT a

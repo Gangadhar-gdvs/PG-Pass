@@ -26,8 +26,29 @@ on:
 # `curl -f` failures now fail the workflow run instead of being echoed away, so
 # a timed-out backup shows up red in Actions.
 jobs:
+  # Gate: the jobs below run ONLY when both repository secrets are set. Without
+  # them this workflow does nothing (the jobs are skipped, not failed) — no red
+  # runs or failure emails three times a day before the app is configured.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.keys.outputs.ready }}
+    steps:
+      - id: keys
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -n "$APP_URL" ] && [ -n "$CRON_SECRET" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Cron is off::Add the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as on the deployment) in Settings → Secrets and variables → Actions. Until then these jobs are skipped."
+          fi
+
   metrics:
-    if: github.event.schedule == '0 19 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'metrics')
+    needs: check
+    if: needs.check.outputs.ready == 'true' && (github.event.schedule == '0 19 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'metrics'))
     runs-on: ubuntu-latest
     steps:
       - name: Run metrics + rent generation until done
@@ -35,12 +56,6 @@ jobs:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          # No silent fallback: a missing secret used to call https://pgpass.in with an
-          # empty token and fail every night with a bare 404.
-          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "::error::Set the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as CRON_SECRET on the deployment)."
-            exit 1
-          fi
           APP_URL="${APP_URL%/}"
           for i in $(seq 1 40); do
             body=$(curl -f -sS -X POST "$APP_URL/api/cron/metrics" -H "Authorization: Bearer $CRON_SECRET")
@@ -52,7 +67,8 @@ jobs:
           echo "::warning::/api/cron/metrics not finished after 40 calls — it resumes on the next run"
 
   backup:
-    if: github.event.schedule == '30 20 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'backup')
+    needs: check
+    if: needs.check.outputs.ready == 'true' && (github.event.schedule == '30 20 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'backup'))
     runs-on: ubuntu-latest
     steps:
       - name: Run rolling backup until done for today
@@ -60,12 +76,6 @@ jobs:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          # No silent fallback: a missing secret used to call https://pgpass.in with an
-          # empty token and fail every night with a bare 404.
-          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "::error::Set the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as CRON_SECRET on the deployment)."
-            exit 1
-          fi
           APP_URL="${APP_URL%/}"
           for i in $(seq 1 40); do
             body=$(curl -f -sS -X POST "$APP_URL/api/cron/backup" -H "Authorization: Bearer $CRON_SECRET")
@@ -77,7 +87,8 @@ jobs:
           echo "::warning::/api/cron/backup not finished after 40 calls — it resumes on the next run"
 
   cleanup:
-    if: github.event.schedule == '30 21 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'cleanup')
+    needs: check
+    if: needs.check.outputs.ready == 'true' && (github.event.schedule == '30 21 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'cleanup'))
     runs-on: ubuntu-latest
     steps:
       - name: Run retention cleanup until done
@@ -85,12 +96,6 @@ jobs:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          # No silent fallback: a missing secret used to call https://pgpass.in with an
-          # empty token and fail every night with a bare 404.
-          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "::error::Set the repository secrets APP_URL (your deployed app URL) and CRON_SECRET (same value as CRON_SECRET on the deployment)."
-            exit 1
-          fi
           APP_URL="${APP_URL%/}"
           for i in $(seq 1 40); do
             body=$(curl -f -sS -X POST "$APP_URL/api/cron/cleanup" -H "Authorization: Bearer $CRON_SECRET")

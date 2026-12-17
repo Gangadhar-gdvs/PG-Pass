@@ -11,6 +11,12 @@ import { createHash, randomInt } from 'node:crypto';
  * Indian mobiles; the seed run switches every SMS / email / Gmail sender off.
  */
 export const EMAIL_DOMAIN = (process.env.SEED_EMAIL_DOMAIN || 'example.com').toLowerCase();
+// Public mail providers are refused: those inboxes belong to real people, and a
+// re-seed wipes demo accounts — it must never be able to match a real user.
+const PUBLIC_MAIL = /^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|me|aol|proton|protonmail|rediffmail|zoho)\./;
+if (PUBLIC_MAIL.test(EMAIL_DOMAIN)) {
+  throw new Error(`SEED_EMAIL_DOMAIN=${EMAIL_DOMAIN} is a public mail provider. Use a domain you own (or the default example.com).`);
+}
 export const email = (local: string) => `${local}@${EMAIL_DOMAIN}`;
 
 const B62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

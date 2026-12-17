@@ -317,7 +317,7 @@ export class RentService {
       if (!fresh || fresh.deletedAt || fresh.moveOutDate) throw new AppError(409, 'This resident changed meanwhile — refresh and try again.');
       // Reserve receipt numbers only for months that need a NEW one (a bill
       // re-opened after a reversal keeps its receipt) — no gaps in the sequence.
-      const needNew = billSnaps.filter((b) => !b.exists || (b.data() as RentRecord).receiptNumber === undefined).length;
+      const needNew = billSnaps.filter((b) => !b.exists || (b.data() as RentRecord).receiptNumber == null).length;
       const firstNew = needNew > 0 ? await this.nextReceiptSeqInTxn(tx, ownerId, propertyId, ownerRef, now, needNew) : 0;
       let nextNew = firstNew;
       const dueDay = ownerSnap.data()?.rentDueDay as number | undefined;
@@ -327,7 +327,9 @@ export class RentService {
         const snap = billSnaps[i];
         const existingReceipt = snap.exists ? (snap.data() as RentRecord).receiptNumber : undefined;
         const receiptNumber = existingReceipt ?? nextNew++;
-        if (i === 0) firstReceipt = receiptNumber;
+        // The caption shows the first NEW receipt ("REC-x onwards"); only when
+        // every month kept its old receipt does it fall back to the first one.
+        if (i === 0) firstReceipt = needNew > 0 ? firstNew : receiptNumber;
         const reference = params.paymentReference?.trim() || `Advance (${periods.length} months)`;
         if (snap.exists) {
           const bill = snap.data() as RentRecord;

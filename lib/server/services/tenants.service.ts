@@ -811,7 +811,7 @@ export class TenantsService {
       }
       const rent = params.rentAmountPaise ?? newBed.rentAmountPaise;
       if (!rent || rent <= 0) throw new AppError(400, 'Enter the monthly rent for the new bed.');
-      const rentBefore = fresh.rentAmountPaise ?? (oldBedSnap?.data()?.rentAmountPaise as number | undefined) ?? null;
+      const rentBefore = rentForPeriod(fresh, currentPeriod) ?? (oldBedSnap?.data()?.rentAmountPaise as number | undefined) ?? null;
 
       // 1. Free the old bed — only if it is still this resident's.
       if (oldBedRef && oldBedSnap?.exists && oldBedSnap.data()?.tenantId === tenantId) {

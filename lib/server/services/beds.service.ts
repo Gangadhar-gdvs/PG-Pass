@@ -6,7 +6,7 @@ import { BED_STATUS } from '@/lib/constants/status';
 import { MAX_LIST_LIMIT } from '@/lib/constants/limits';
 import { Timestamp } from 'firebase-admin/firestore';
 import { getCurrentPeriod, shiftPeriodBy } from '@/lib/utils';
-import { withBaseRent } from '@/lib/rentPlan';
+import { rentForPeriod, withBaseRent } from '@/lib/rentPlan';
 
 /** A new bed doc as written to Firestore: the tenant fields are explicitly
  *  `null` (so a merge-revive clears any stale occupancy) rather than absent. */
@@ -330,7 +330,7 @@ export class BedsService {
             ...((o.rentHistory as unknown[] | undefined) ?? []),
             {
               kind: 'bed_price',
-              fromPaise: (o.rentAmountPaise as number | undefined) ?? bed.rentAmountPaise ?? null,
+              fromPaise: rentForPeriod(o as never, getCurrentPeriod()) ?? bed.rentAmountPaise ?? null,
               toPaise: data.rentAmountPaise,
               effectivePeriod: nextPeriod,
               reason: null,

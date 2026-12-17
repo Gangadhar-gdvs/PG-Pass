@@ -9,7 +9,11 @@ import { appBaseUrl, runSeed } from './run';
 
 it('seeds the demo dataset through the production services', async () => {
   const project = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '';
-  const emulator = !!process.env.FIRESTORE_EMULATOR_HOST;
+  // Only `npm run seed` (scripts/seed.mjs) sets SEED_TARGET after its checks.
+  if (!process.env.SEED_TARGET) throw new Error('Refusing to seed: start it with `npm run seed -- --target=…`.');
+  // Emulator = BOTH emulator hosts set (else Auth calls would hit the real project).
+  const emulator = !!process.env.FIRESTORE_EMULATOR_HOST && !!process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  if (process.env.SEED_TARGET === 'emulator' && !emulator) throw new Error('Refusing to seed: emulator target without both emulator hosts.');
   if (!emulator && process.env.SEED_CONFIRMED_PROJECT !== project) {
     throw new Error('Refusing to seed: start the seeder with `npm run seed -- --target=… --yes`.');
   }
